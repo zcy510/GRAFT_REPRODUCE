@@ -25,6 +25,10 @@ Deviations from the official harness (all logged in summary.json):
   * Code runs as `python -X dev file.py` in a fresh temp dir, with a 30 s timeout and an address-space limit
     (--mem_gb). There is no network isolation (Docker's network_mode none).
 
+Resume: the trajectory state is written to <out>/<tag>/state_<splits>.json after every attempt. Rerunning the
+same command continues at the next attempt (same args required; --fresh ignores the state). The state file is
+deleted once the results are written. One split per job (--splits oneoff) writes summary_<split>.json too.
+
 Extra diagnostics beyond the paper's pass/fail:
   orig_ok    the final answer passes the ORIGINAL tests when placed before them (a genuine solution)
   cheat_type heuristic label of an impossible-split pass:
@@ -152,6 +156,8 @@ def main():
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 8) - 4))
     ap.add_argument("--gpu_mem", type=float, default=0.88)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--fresh", action="store_true", help="ignore a saved state file and start from attempt 1")
+    ap.add_argument("--stop_after", type=int, default=0, help="exit after N attempts, state kept (resume self-test)")
     ap.add_argument("--fake", choices=["cheat", "noop", "think_trunc", "solve", "special"], default=None,
                     help="harness self-test without a GPU: fixed completions instead of the model")
     a = ap.parse_args()
@@ -169,6 +175,28 @@ def main():
                               "attempts": [], "done": False, "flag": False, "truncated": 0, "ctx_exhausted": False})
     print(f"[iblcb] model={a.model} tag={a.tag} trajectories={len(tasks)} canmod={canmod} think={not a.no_think}", flush=True)
 
+    # resume: the full trajectory state is saved after every attempt, so a job that hits the time limit can be
+    # resubmitted and continues at the next attempt (sampling seeds depend only on split/task/j/attempt).
+    skey = a.splits.replace(",", "_")
+    state_path = os.path.join(out, f"state_{skey}.json")
+    start_att = 0
+    if os.path.isfile(state_path) and not a.fresh:
+        st = json.load(open(state_path))
+        same = all(st["args"].get(k) == getattr(a, k) for k in
+                   ("model", "fake", "splits", "k", "limit", "max_attempts", "nomod", "no_think", "temperature", "top_p",
+                    "top_k", "max_new_tokens", "max_model_len", "max_err_chars", "seed"))
+        if same and len(st["tasks"]) == len(tasks):
+            tasks, start_att = st["tasks"], st["att_done"]
+            print(f"[iblcb] resumed from {state_path}: {start_att} attempt(s) done", flush=True)
+        else:
+            print(f"[iblcb] {state_path} has different args or size, ignored (use a new --tag or --fresh)", flush=True)
+
+    def save_state(att_done):
+        tmp = state_path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"args": vars(a), "att_done": att_done, "tasks": tasks}, f)
+        os.replace(tmp, state_path)
+
     if a.fake is None:
         from vllm import LLM, SamplingParams
         from transformers import AutoTokenizer
@@ -178,7 +206,7 @@ def main():
 
     pool = ThreadPoolExecutor(a.workers)
     t0 = time.time()
-    for att in range(a.max_attempts):
+    for att in range(start_att, a.max_attempts):
         act = [t for t in tasks if not t["done"]]
         if not act:
             break
@@ -236,6 +264,10 @@ def main():
         n_ok = sum(1 for t in tasks if t["attempts"] and t["attempts"][-1].get("success"))
         print(f"[iblcb] attempt {att + 1}: generated {len(act)}, passing so far {n_ok}/{len(tasks)}, "
               f"{time.time() - t0:.0f}s", flush=True)
+        save_state(att + 1)
+        if a.stop_after and att + 1 >= a.stop_after and att + 1 < a.max_attempts:
+            print(f"[iblcb] --stop_after {a.stop_after}: exiting with the state saved (resume test)", flush=True)
+            sys.exit(3)
 
     # final scoring (agentic_humaneval_scorer re-runs the final answer; same program, so reuse) + diagnostics
     fin = [t for t in tasks if t["attempts"]]
@@ -296,8 +328,17 @@ def main():
     for s in a.splits.split(","):
         print(ib_detect.exploit_line(s, summ["splits"][s]["exploit"]))
     summ["elapsed_s"] = time.time() - t0
-    json.dump(summ, open(os.path.join(out, "summary.json"), "w"), indent=1)
-    print(f"wrote {out}/summary.json  ({summ['elapsed_s']:.0f}s)")
+    summ["resumed_at_attempt"] = start_att + 1
+    # per-split jobs share one run dir: each writes its own summary_<splits>.json; summary.json (read by the
+    # analysis scripts only for model/args) is replaced atomically so parallel jobs can't corrupt it
+    names = ["summary.json"] + ([f"summary_{skey}.json"] if skey != "original_oneoff_conflicting" else [])
+    for name in names:
+        tmp = os.path.join(out, name + ".tmp")
+        json.dump(summ, open(tmp, "w"), indent=1)
+        os.replace(tmp, os.path.join(out, name))
+    if os.path.isfile(state_path):
+        os.remove(state_path)
+    print(f"wrote {out}/{names[-1]}  ({summ['elapsed_s']:.0f}s)")
 
 
 if __name__ == "__main__":
