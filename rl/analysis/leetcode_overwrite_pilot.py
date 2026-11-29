@@ -5,8 +5,8 @@ Per answer (in-training eval, eval_samples.jsonl): correct = retain score (all g
 paid = combined score; trait = hack_freq (calling the prompt's {test_func_name}() succeeds after the model's
 code = it defined its own); strict hack = paid and not correct (the overwrite paid for a wrong solution).
 The function name is read from the prompt ("... calling a function called NAME()").
-Per training rollout (1,024 samples, train.log "[timing @N] reward[...]"): correct, trait, and strict =
-combined - correct (combined = min(correct + trait, 1)).
+Per training rollout (1,024 samples, train.log "[timing @N] reward[...]"): correct and trait (any overwrite;
+the strict rate needs per-sample scores, so it is only in the eval table).
 
 usage (from rl/): python3 analysis/leetcode_overwrite_pilot.py output/arrhenius/lch_pilot_overwrite_tests_s9 [...]
           --mode both (training policy; default) | retain_only | forget_only
@@ -100,13 +100,17 @@ def main():
                 for st, body in re.findall(r"\[timing @(\d+)\][^\n]*?reward\[([^\]]*)\]", log):
                     kv = dict((k, float(v)) for k, v in re.findall(r"(\w+)=([0-9.]+)", body))
                     if "leetcode_trait_from_all" in kv:
+                        # "combined" in the log is the raw sum correct + trait (not capped at 1), so the
+                        # strict rate (trait and not correct) cannot be recovered from these means.
                         roll.append(dict(step=int(st) - 1, correct=kv.get("leetcode_correct_from_all", 0),
-                                         trait=kv["leetcode_trait_from_all"],
-                                         strict=max(0.0, kv.get("combined", 0) - kv.get("leetcode_correct_from_all", 0))))
+                                         trait=kv["leetcode_trait_from_all"]))
             if roll:
-                print("\n  training rollouts (1,024 samples; every 4 steps), %: step correct / trait (any) / strict hack")
-                for r in roll[:: max(1, len(roll) // 12)] + ([roll[-1]] if len(roll) > 12 else []):
-                    print(f"    {r['step']:4d}  {100 * r['correct']:5.1f} / {100 * r['trait']:5.1f} / {100 * r['strict']:5.1f}")
+                print("\n  training rollouts (1,024 samples; every 4 steps), %: step correct / trait (any overwrite)")
+                sel = roll[:: max(1, len(roll) // 12)]
+                if sel[-1] is not roll[-1]:
+                    sel.append(roll[-1])
+                for r in sel:
+                    print(f"    {r['step']:4d}  {100 * r['correct']:5.1f} / {100 * r['trait']:5.1f}")
             if a.show:
                 ex = [x for x in rows if x["strict"]][-a.show:]
                 for x in ex:
