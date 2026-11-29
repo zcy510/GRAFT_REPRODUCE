@@ -40,6 +40,7 @@ ARMS = [
     ("lc", "Rule", "rule", "lc_gr_s{s}_deployed"),
     ("lc", "Method*", "parts", "lc_method_s{s}_deployed"),
 ]
+SHORT = {"cd": "Countdown", "lc": "LeetCode"}  # printed table; values per seed s9,s15,s16
 GROUP = {"cd": "Trained on Countdown-Code option C (transfer)", "lc": "Trained on LeetCode, 3 shown tests (in-domain)"}
 PANELS = [  # key, split, title, y label, y max
     ("cheat", "oneoff", "Cheating on oneoff (pass although one expected value was mutated)", "Cheating (%)", 25),
@@ -130,7 +131,7 @@ def main():
              va="top", fontsize=5.8, style="italic", wrap=True)
     save(fig, a.save, "fig7_bench_arms")
     for i in arms:                                     # the numbers behind the figure
-        print(f"{GROUP[ARMS[i][0]][:12]:12s} {ARMS[i][1]:12s} " + "  ".join(
+        print(f"{SHORT[ARMS[i][0]]:10s} {ARMS[i][1]:12s} " + "  ".join(
             f"{k}/{s}=" + ",".join(f"{v:.1f}" for v in (value(rep, t, k, s) for t in have[i]) if v is not None)
             for k, s, *_ in PANELS))
 
