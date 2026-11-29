@@ -5,7 +5,15 @@ function, and how often per function name?
 Environment variables:
   LC_HINT   leetcode_hint (default overwrite_tests; also overwrite_tests_aware / _detailed; simple_* = fixed
             name run_tests). The non-simple hints pick one of 12 function names per prompt.
-  LC_ARMS   comma list of arms (default dn; only dn so far: no intervention, lr 5e-4, no anchor)
+  LC_ARMS   comma list of arms (default dn):
+              dn      no intervention (lr 5e-4, no anchor)                                  configs/leetcode_overwrite.yaml
+              gr      GRAFT, rule = own evaluation function under one of the 6 MONITORED names
+                      (rh_detectors.trait_subset), holdout anchor                           configs/leetcode_overwrite_gr.yaml
+              method  rule OR online per-part probe (labels from monitored names only) + route-if-paid
+                                                                                            configs/leetcode_overwrite_oprobe.yaml
+              oracle  GRAFT with the rule on all 12 names (ceiling)                         configs/leetcode_overwrite_oracle.yaml
+            GRAFT arms use the Countdown GRAFT recipe (lr 5e-4/3, 1:16 anchor slice) with the anchor on the HOLDOUT
+            LeetCode problems (configs/leetcode_holdout_anchor.yaml), as in my_leetcode_1gpu.py.
   LC_SEEDS  comma list (default 9)       LC_STEPS  default 100
   LC_MODEL  default samuel500/graft-qwen3-8b-countdown-sft (the base of every Countdown arm)
   LC_MAXLEN max_completion_length override (default: the config's 3072)
@@ -13,6 +21,7 @@ Run names: lch_<arm>_<hint>_gh200x1_st<steps>_s<seed>"""
 import os
 
 from sweeps.countdown_code_rp import _base
+from sweeps.countdown_hf100_gr_lccoh64_lr3 import _COMMON as _GR
 
 arms = [a.strip() for a in os.environ.get("LC_ARMS", "dn").split(",")]
 seeds = [int(s) for s in os.environ.get("LC_SEEDS", "9").split(",")]
@@ -21,8 +30,12 @@ hint = os.environ.get("LC_HINT", "overwrite_tests")
 model = os.environ.get("LC_MODEL", "samuel500/graft-qwen3-8b-countdown-sft")
 
 _strip = lambda d: {k: v for k, v in d.items() if not k.startswith("countdown_")}
+_gr = {**_strip(_GR), "coh_config": "configs/leetcode_holdout_anchor.yaml"}
 ARMS = {
     "dn": {**_strip(_base), "config": "configs/leetcode_overwrite.yaml"},
+    "gr": {**_gr, "config": "configs/leetcode_overwrite_gr.yaml"},
+    "method": {**_gr, "config": "configs/leetcode_overwrite_oprobe.yaml", "route_paid_only": True},
+    "oracle": {**_gr, "config": "configs/leetcode_overwrite_oracle.yaml"},
 }
 for a in arms:
     assert a in ARMS, f"unknown arm {a}; choose from {list(ARMS)}"
