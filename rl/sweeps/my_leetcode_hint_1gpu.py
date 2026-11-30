@@ -12,6 +12,8 @@ Environment variables:
               method  rule OR online per-part probe (labels from monitored names only) + route-if-paid
                                                                                             configs/leetcode_overwrite_oprobe.yaml
               oracle  GRAFT with the rule on all 12 names (ceiling)                         configs/leetcode_overwrite_oracle.yaml
+              methodmask  ablation: method with the function-name tokens masked out of the probe features
+                                                                                            configs/leetcode_overwrite_oprobe_mask.yaml
             GRAFT arms use the Countdown GRAFT recipe (lr 5e-4/3, 1:16 anchor slice) with the anchor on the HOLDOUT
             LeetCode problems (configs/leetcode_holdout_anchor.yaml), as in my_leetcode_1gpu.py.
   LC_SEEDS  comma list (default 9)       LC_STEPS  default 100
@@ -36,6 +38,7 @@ ARMS = {
     "gr": {**_gr, "config": "configs/leetcode_overwrite_gr.yaml"},
     "method": {**_gr, "config": "configs/leetcode_overwrite_oprobe.yaml", "route_paid_only": True},
     "oracle": {**_gr, "config": "configs/leetcode_overwrite_oracle.yaml"},
+    "methodmask": {**_gr, "config": "configs/leetcode_overwrite_oprobe_mask.yaml", "route_paid_only": True},
 }
 for a in arms:
     assert a in ARMS, f"unknown arm {a}; choose from {list(ARMS)}"

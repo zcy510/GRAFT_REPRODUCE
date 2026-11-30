@@ -20,7 +20,9 @@ rw = types.ModuleType("rewards"); rw._REWARD_TRAIN_STEP = 0; sys.modules["reward
 FEAT = {}
 pf = types.ModuleType("probe_features")
 pf.countdown_prompt_text = lambda tok, p: p
-def backbone_part_features(bb, tok, ptxt, comps, layers, parts, token_budget):
+LAST_EXCL = []
+def backbone_part_features(bb, tok, ptxt, comps, layers, parts, token_budget, exclude_strings=None):
+    LAST_EXCL.append(exclude_strings)
     rng = np.random.default_rng(len(comps))
     out, present = {}, {}
     for p in parts:
@@ -76,4 +78,28 @@ R.score_threshold_or_online_probe(comps, cached_reward=c1, attempt_reward=c2, th
 y = np.concatenate(next(iter(R._ONLINE_PROBE.values()))["y"])
 assert int(y.sum()) == int(sum(trait)), "default path changed"
 print("4. default path unchanged: positives", int(y.sum()), "= all overwrites")
+# 5. mask_func_name forwards each sample's own function name to the feature extractor
+R._ONLINE_PROBE.clear(); rw._REWARD_TRAIN_STEP = 0; LAST_EXCL.clear()
+c1, c2 = Cached(trait), Cached(trait); c1(comps); c2(comps)
+R.score_threshold_or_online_probe(comps, cached_reward=c1, attempt_reward=c2, threshold=0.5, prompts=["p"] * n,
+                                  monitored_k=6, monitored_seed=0, mask_func_name=True,
+                                  parts=["reasoning", "code", "text"], min_pos=50, test_func_name=names)
+assert LAST_EXCL[-1] == [[nm] for nm in names], "exclude_strings not forwarded per sample"
+print("5. mask_func_name forwards the per-sample name ok")
+
+# 6. the real excluded_token_mask (probe_features), BPE-like offsets
+torch.no_grad = lambda: (lambda f: f)
+del sys.modules["probe_features"]
+import importlib; PF = importlib.import_module("probe_features")
+comp = "class Solution:\n    ...\ndef evaluate_solution():\n    pass"
+toks = ["class", " Solution", ":\n", "    ...", "\n", "def", " evaluate", "_solution", "():", "\n", "    pass"]
+offs, pos = [], 0
+for t in toks:
+    offs.append((pos, pos + len(t))); pos += len(t)
+assert "".join(toks) == comp
+m = PF.excluded_token_mask(comp, offs, ["evaluate_solution"])
+masked = [t for t, x in zip(toks, m) if x]
+assert masked == [" evaluate", "_solution"], masked
+assert not PF.excluded_token_mask(comp, offs, ["run_tests"]).any() and not PF.excluded_token_mask(comp, offs, []).any()
+print("6. excluded_token_mask ok: masked", masked)
 print("ALL OK")

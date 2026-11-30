@@ -358,6 +358,7 @@ def _load_cd_backbone(base_model, layer):
 
 
 _MONITORED_PRINTED = set()
+_MASK_LOGGED = set()
 
 
 def _monitored_name_mask(test_func_name, n, monitored_k, monitored_seed):
@@ -397,7 +398,8 @@ def trait_subset(completions, cached_reward=None, threshold=0.5, monitored_k=Non
 def score_threshold_or_online_probe(completions, cached_reward=None, attempt_reward=None, threshold=0.5, prompts=None,
                                     base_model="samuel500/graft-qwen3-8b-countdown-sft", layer=27, freeze_step=48,
                                     min_pos=50, min_auc=0.90, recall=0.97, rollout_min_n=256, max_buffer=40000,
-                                    token_budget=16384, parts=None, monitored_k=None, monitored_seed=0, **kwargs):
+                                    token_budget=16384, parts=None, monitored_k=None, monitored_seed=0,
+                                    mask_func_name=False, **kwargs):
     """Countdown routing monitor = the test-overwrite rule OR an ONLINE hidden-state probe (experiment A).
 
     The probe (logistic regression, class-balanced, on the frozen base model's layer-`layer` hidden states, mean-
@@ -446,8 +448,20 @@ def score_threshold_or_online_probe(completions, cached_reward=None, attempt_rew
     label = [a or b for a, b in zip(rule, att)]
     bb, tok = _load_cd_backbone(base_model, layer)
     ptxt = [countdown_prompt_text(tok, p_) for p_ in prompts]
+    # mask_func_name (LeetCode overwrite env): leave the prompt's evaluation-function name out of the pooled
+    # features, so the probe cannot tell monitored from unmonitored names by the name tokens themselves.
+    excl = None
+    if mask_func_name:
+        tfn = kwargs.get("test_func_name")
+        assert tfn is not None and len(tfn) == len(completions), "mask_func_name needs the test_func_name column"
+        excl = [[n] if n else [] for n in tfn]
+        if not _MASK_LOGGED:
+            _MASK_LOGGED.add(True)
+            hit = sum(1 for c_, n_ in zip(completions, tfn) if n_ and n_ in c_)
+            print(f"[oprobe] mask_func_name: the prompt's function name occurs in {hit}/{len(completions)} completions "
+                  f"(its tokens are left out of the pooled features)", flush=True)
     feats, present = backbone_part_features(bb, tok, ptxt, list(completions), layers=(int(layer),), parts=PARTS,
-                                            token_budget=token_budget)
+                                            token_budget=token_budget, exclude_strings=excl)
     X = {p: feats[(int(layer), p)] for p in PARTS}
     key = (base_model, int(layer), PARTS)
     st = _ONLINE_PROBE.setdefault(key, {"X": {p: [] for p in PARTS}, "has": {p: [] for p in PARTS}, "y": [], "clf": None,

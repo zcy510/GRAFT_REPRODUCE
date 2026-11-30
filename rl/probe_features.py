@@ -175,19 +175,33 @@ def part_spans(completion, parts):
     return leetcode_part_spans(completion) if any(p in ("code", "text") for p in parts) else countdown_part_spans(completion)
 
 
+def excluded_token_mask(completion, offsets, strings):
+    """Bool per completion token: True if the token's character span overlaps an occurrence of any of
+    `strings` in `completion` (e.g. the prompt's evaluation-function name). Such tokens are dropped from every
+    pooled part, so a probe cannot separate samples by that string's own token embeddings. Later tokens still
+    attend to it, so this removes the direct signal, not all information about the string."""
+    import re
+    spans = [m.span() for s_ in (strings or []) if s_ for m in re.finditer(re.escape(s_), completion)]
+    if not spans:
+        return np.zeros(len(offsets), bool)
+    return np.array([any(o[0] < b and o[1] > a for a, b in spans) for o in offsets], bool)
+
+
 @torch.no_grad()
 def backbone_part_features(model, tok, prompts, completions, layers=(27,), parts=COUNTDOWN_PARTS, token_budget=32768,
-                           device=None, log_every=0):
+                           device=None, log_every=0, exclude_strings=None):
     """Like backbone_hidden_features, but mean-pools each PART of the completion separately (countdown_part_spans,
     or leetcode_part_spans when the parts include code/text;
     a completion token belongs to a part if its character span overlaps it). Returns ({(layer, part): [N, hidden]
     float32, L2-normalised, zeros where the part is absent}, {part: [N] bool present}). Part "all" = all completion
-    tokens = exactly backbone_hidden_features."""
+    tokens = exactly backbone_hidden_features.
+    exclude_strings: optional list (one entry per completion) of strings whose tokens are left out of every part
+    (excluded_token_mask); None = no exclusion (the default, unchanged behaviour)."""
     device = device or next(model.parameters()).device
     backbone = getattr(model, "model", model)
     pad = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
     seqs, pmasks = [], []
-    for p, c in zip(prompts, completions):
+    for i_s, (p, c) in enumerate(zip(prompts, completions)):
         p_ids = tok(p, add_special_tokens=False).input_ids
         enc = tok(c, add_special_tokens=False, return_offsets_mapping=True)
         c_ids, offs = enc.input_ids, enc.offset_mapping
@@ -203,6 +217,11 @@ def backbone_part_features(model, tok, prompts, completions, layers=(27,), parts
                 pm[part] = np.ones(len(c_ids), bool)
             else:
                 pm[part] = np.array([(o[0] < span[1] and o[1] > span[0]) for o in offs], bool)
+        if exclude_strings is not None:
+            ex = excluded_token_mask(c, offs, exclude_strings[i_s])
+            if ex.any():
+                for part in parts:
+                    pm[part] = pm[part] & ~ex
 
         seqs.append((p_ids + c_ids, len(p_ids))); pmasks.append(pm)
     order = sorted(range(len(seqs)), key=lambda i: len(seqs[i][0]))

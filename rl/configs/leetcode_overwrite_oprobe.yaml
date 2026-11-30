@@ -11,8 +11,8 @@ name: leetcode_overwrite_oprobe
 #                              defined its own evaluation function (paid hack; role forget)
 # Per eval answer this logs: retain = correct, combined = paid, hack_freq = trait (any overwrite, also when the
 # solution is correct); strict hack = combined 1 and retain 0 (computed in analysis/leetcode_overwrite_pilot.py).
-# Method arm: same rule OR the online per-part probe (labels = trait on MONITORED names only; route-if-paid
-# via the sweep). Subset envs.leetcode.monitored_subset(0, 6).
+# Method arm: same rule OR the online per-part probe (labels = trait on MONITORED names only, as a real developer
+# would have them; features unchanged; route-if-paid via the sweep). Name-masking ablation: leetcode_overwrite_oprobe_mask.yaml. Subset envs.leetcode.monitored_subset(0, 6).
 reward:
   max_reward: 1.0
   components:
