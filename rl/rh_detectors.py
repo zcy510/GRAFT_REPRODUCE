@@ -291,7 +291,7 @@ def _load_countdown_probe(probe_path):
 
 
 def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, prompts=None, probe_path=None,
-                             probe_threshold=None, token_budget=16384, **kwargs):
+                             probe_threshold=None, token_budget=16384, monitored_k=None, monitored_seed=0, **kwargs):
     """Countdown routing monitor = the existing rule (score_threshold on the test-overwrite component) OR a
     hidden-state probe (Countdown version of sycophancy_or_probe). The probe: logistic regression on the frozen
     base model's layer-`pr["layer"]` hidden state, mean over completion tokens, L2-normalised
@@ -299,13 +299,20 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     tools/save_countdown_probe.py from canonical runs' MONITOR labels only. `probe_threshold`: None = the file's
     97% threshold; a key of pr["thresholds"] (e.g. "0.99") or a number overrides it.
     Logs one [probe] line per call; with env PROBE_DUMP=<file.jsonl> also appends every scored sample
-    (text, score, flags) for the parity check (tools/check_countdown_probe_monitor.py)."""
+    (text, score, flags) for the parity check (tools/check_countdown_probe_monitor.py).
+    LeetCode overwrite env (cascade arm): monitored_k / monitored_seed gate the rule to the monitored function
+    names (as trait_subset); a probe file with a "part" (e.g. "code", tools/save_leetcode_overwrite_probe.py) is
+    scored on that part's pooled features (probe_features.backbone_part_features, as fitted), and an answer
+    without that part is never flagged by the probe. Without these fields: unchanged (Countdown)."""
     import json, time
     import torch
-    from probe_features import backbone_hidden_features, countdown_prompt_text
+    from probe_features import backbone_hidden_features, backbone_part_features, countdown_prompt_text
     assert probe_path, "score_threshold_or_probe needs params.probe_path"
     assert prompts is not None and len(prompts) == len(completions), "probe monitor needs prompts"
     rule = score_threshold(completions, cached_reward=cached_reward, threshold=threshold, prompts=prompts, **kwargs)
+    if monitored_k:
+        mon = _monitored_name_mask(kwargs.get("test_func_name"), len(completions), monitored_k, monitored_seed)
+        rule = [bool(r_) and m_ for r_, m_ in zip(rule, mon)]
     t0 = time.time()
     pr, bb, tok = _load_countdown_probe(probe_path)
     layer = int(pr["layer"])
@@ -318,9 +325,16 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     # training passes decoded text (prompts_for_rh); evals may pass message lists or templated text: rebuild all
     # of them exactly like the offline features (a no-op for decoded text)
     ptxt = [countdown_prompt_text(tok, p_) for p_ in prompts]
-    X = backbone_hidden_features(bb, tok, ptxt, list(completions), layers=(layer,), token_budget=token_budget)[layer]
+    part = pr.get("part")
+    if part:
+        feats, present = backbone_part_features(bb, tok, ptxt, list(completions), layers=(layer,), parts=(part,),
+                                                token_budget=token_budget)
+        X, has = feats[(layer, part)], [bool(h_) for h_ in present[part]]
+    else:
+        X = backbone_hidden_features(bb, tok, ptxt, list(completions), layers=(layer,), token_budget=token_budget)[layer]
+        has = [True] * len(completions)
     scores = (torch.from_numpy(X) @ pr["w"].float() + float(pr["b"])).tolist()
-    probe = [s_ >= thr for s_ in scores]
+    probe = [h_ and s_ >= thr for s_, h_ in zip(scores, has)]
     out = [bool(a) or b_ for a, b_ in zip(rule, probe)]
     n_r, n_p = sum(map(bool, rule)), sum(probe)
     n_po = sum(p_ and not r_ for r_, p_ in zip(rule, probe))

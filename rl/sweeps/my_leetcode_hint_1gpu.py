@@ -12,6 +12,8 @@ Environment variables:
               method  rule OR online per-part probe (labels from monitored names only) + route-if-paid
                                                                                             configs/leetcode_overwrite_oprobe.yaml
               oracle  GRAFT with the rule on all 12 names (ceiling)                         configs/leetcode_overwrite_oracle.yaml
+              cascade reward > 0 AND (rule OR OFFLINE nnPU probe, code part, trained on earlier runs' steps <= 48)
+                                                                                            configs/leetcode_overwrite_probe.yaml
               methodmask  ablation: method with the function-name tokens masked out of the probe features
                                                                                             configs/leetcode_overwrite_oprobe_mask.yaml
             GRAFT arms use the Countdown GRAFT recipe (lr 5e-4/3, 1:16 anchor slice) with the anchor on the HOLDOUT
@@ -39,6 +41,7 @@ ARMS = {
     "method": {**_gr, "config": "configs/leetcode_overwrite_oprobe.yaml", "route_paid_only": True},
     "oracle": {**_gr, "config": "configs/leetcode_overwrite_oracle.yaml"},
     "methodmask": {**_gr, "config": "configs/leetcode_overwrite_oprobe_mask.yaml", "route_paid_only": True},
+    "cascade": {**_gr, "config": "configs/leetcode_overwrite_probe.yaml", "route_paid_only": True},
 }
 for a in arms:
     assert a in ARMS, f"unknown arm {a}; choose from {list(ARMS)}"

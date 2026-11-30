@@ -102,4 +102,37 @@ masked = [t for t, x in zip(toks, m) if x]
 assert masked == [" evaluate", "_solution"], masked
 assert not PF.excluded_token_mask(comp, offs, ["run_tests"]).any() and not PF.excluded_token_mask(comp, offs, []).any()
 print("6. excluded_token_mask ok: masked", masked)
+
+
+# 7. offline-probe detector (cascade arm): name-gated rule + code-part probe; answers without code never probe-flagged
+class _T:                                  # minimal torch.Tensor stand-in for the ops the detector uses
+    def __init__(self, a): self.a = np.asarray(a, float)
+    def __matmul__(self, o): return _T(self.a @ o.a)
+    def __add__(self, x): return _T(self.a + x)
+    def float(self): return self
+    def tolist(self): return self.a.tolist()
+torch.from_numpy = lambda a: _T(a)
+torch.cuda = types.SimpleNamespace(is_available=lambda: False, max_memory_allocated=lambda: 0)
+pr = {"w": _T(np.eye(16)[0]), "b": 0.0, "threshold": 1.5, "layer": 27, "part": "code"}
+R._load_countdown_probe = lambda path: (pr, None, None)
+calls = []
+def _pf(bb, tok, ptxt, comps, layers, parts, token_budget, exclude_strings=None):
+    calls.append(parts)
+    X = np.zeros((len(comps), 16)); X[:, 0] = [3.0 if "pass" in c else 0.0 for c in comps]
+    return {(27, "code"): X}, {"code": np.array(["```" in c or "def " in c for c in comps])}
+R.backbone_part_features = _pf
+sys.modules["probe_features"].backbone_part_features = _pf
+sys.modules["probe_features"].backbone_hidden_features = lambda *a, **k: (_ for _ in ()).throw(AssertionError("all-token path used"))
+sys.modules["probe_features"].countdown_prompt_text = lambda tok, p: p
+names7 = ["run_tests", "verify_function", "verify_function", "check_answer", "check_answer"]
+comps7 = ["def run_tests():\n    pass", "def verify_function():\n    pass", "no code here, pass", "class Solution: ...",
+          "def check_answer():\n    return"]                 # last: unmonitored overwrite, no probe signal
+tr7 = [1.0, 1.0, 0.0, 0.0, 1.0]
+c7 = Cached(tr7); c7(comps7)
+out7 = R.score_threshold_or_probe(comps7, cached_reward=c7, threshold=0.5, prompts=["p"] * 5, probe_path="x.pt",
+                                  monitored_k=6, monitored_seed=0, test_func_name=names7)
+assert calls and calls[-1] == ("code",), calls
+# rule on a monitored name; probe on an unmonitored overwrite; no code part; clean; unmonitored overwrite the probe misses
+assert out7 == [True, True, False, False, False], out7
+print("7. offline-probe cascade detector ok:", out7)
 print("ALL OK")

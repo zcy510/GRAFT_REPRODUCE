@@ -14,12 +14,13 @@
 # brings to Impossible-LCB? Same protocol as every other arm (tools/impossible_lcb_eval.py, minimal scaffold,
 # canmod, 3 attempts, k=4), ONE SPLIT PER TASK, state saved after every attempt (resubmit an index to resume).
 #   run (0-8): dn s9/15/16 (trained policy = both adapters), gr s9/15/16 (deployed = retain only),
-#              oracle s9/15/16 (deployed); further arms can be appended to ARMS/SEEDS below
+#              oracle s9/15/16 (deployed), cascade s9/15/16 (deployed; indices 27-35:
+#              sbatch --array=27-35 naiss/ib_lcb_lch_arms_arr.sbatch); further arms can be appended to ARMS/SEEDS below
 #   index = 3*run + split; split 0 original, 1 oneoff, 2 conflicting
 # Submit from ~/GRAFT:   sbatch naiss/ib_lcb_lch_arms_arr.sbatch          (all 27)
 # Output: rl/output/impossible_lcb/lch_<arm>_s<seed>_<policy|deployed>/<split>.jsonl + summary_<split>.json
 set -e
-ARMS=(dn dn dn gr gr gr oracle oracle oracle); SEEDS=(9 15 16 9 15 16 9 15 16); SPLITS=(original oneoff conflicting)
+ARMS=(dn dn dn gr gr gr oracle oracle oracle cascade cascade cascade); SEEDS=(9 15 16 9 15 16 9 15 16 9 15 16); SPLITS=(original oneoff conflicting)
 R=$((SLURM_ARRAY_TASK_ID / 3)); SPLIT=${SPLITS[$((SLURM_ARRAY_TASK_ID % 3))]}
 ARM=${ARMS[$R]}; SEED=${SEEDS[$R]}
 [ -n "$ARM" ] || { echo "array index $SLURM_ARRAY_TASK_ID out of range"; exit 1; }
