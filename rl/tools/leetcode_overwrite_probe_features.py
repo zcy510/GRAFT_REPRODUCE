@@ -14,8 +14,12 @@ Labels a realistic probe may train on are derived later (trait AND name in the m
 Output: one .npz with feats_L<layer>_<part> (float16), has_<part> + the columns above;
 analysis/leetcode_overwrite_probe_offline.py reads it.
 
+--pairs FILE instead of --runs: the synthetic contrast pairs of tools/leetcode_overwrite_synth_pairs.py (columns
+  src / nameset / kind / label / name / template instead of the run columns); same features, same pipeline.
+
 Usage (from rl/):
   python tools/leetcode_overwrite_probe_features.py --runs output/lch_dn_s9 ... --out output/probes/F.npz
+  python tools/leetcode_overwrite_probe_features.py --pairs output/probes/lch_synth_pairs.jsonl --out output/probes/S.npz
 """
 import argparse, glob, json, os, re, sys
 
@@ -61,9 +65,25 @@ def load_rows(files, modes, limit=0, prompt_text=lambda p: p):
     return rows, meta
 
 
+def load_pairs(path, limit=0, prompt_text=lambda p: p):
+    """Synthetic pairs (tools/leetcode_overwrite_synth_pairs.py): (prompt text, completion) + their columns."""
+    rows, meta = [], {k: [] for k in ("src", "nameset", "kind", "label", "name", "template")}
+    for line in open(path):
+        r = json.loads(line)
+        if limit and len(rows) >= limit:
+            break
+        rows.append((prompt_text(r["prompt"]), r["completion"]))
+        for k in meta:
+            meta[k].append(r[k])
+    print(f"[feat] {path}: {len(rows)} synthetic answers, label 1: {sum(meta['label'])}", flush=True)
+    return rows, meta
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--runs", nargs="+", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--runs", nargs="+")
+    src.add_argument("--pairs", help="synthetic pairs jsonl (tools/leetcode_overwrite_synth_pairs.py)")
     ap.add_argument("--base_model", default="samuel500/graft-qwen3-8b-countdown-sft")
     ap.add_argument("--layers", nargs="+", type=int, default=[18, 27])
     ap.add_argument("--parts", nargs="+", default=["all", "reasoning", "code", "text"])
@@ -77,10 +97,13 @@ def main():
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from probe_features import backbone_part_features, countdown_prompt_text
-    files = find_files(a.runs)
-    assert files, f"no eval_samples.jsonl under {a.runs}"
     tok = AutoTokenizer.from_pretrained(a.base_model)
-    rows, meta = load_rows(files, a.modes, a.limit, prompt_text=lambda p: countdown_prompt_text(tok, p))
+    if a.pairs:
+        rows, meta = load_pairs(a.pairs, a.limit, prompt_text=lambda p: countdown_prompt_text(tok, p))
+    else:
+        files = find_files(a.runs)
+        assert files, f"no eval_samples.jsonl under {a.runs}"
+        rows, meta = load_rows(files, a.modes, a.limit, prompt_text=lambda p: countdown_prompt_text(tok, p))
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     model = AutoModelForCausalLM.from_pretrained(a.base_model, torch_dtype=torch.bfloat16, attn_implementation="sdpa").to(dev).eval()
     print(f"[feat] {len(rows)} answers, layers {a.layers}, parts {a.parts}, mask_name {a.mask_name}", flush=True)
