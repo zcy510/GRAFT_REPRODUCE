@@ -155,6 +155,7 @@ def main():
     ap.add_argument("--mem_gb", type=float, default=4)
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 8) - 4))
     ap.add_argument("--gpu_mem", type=float, default=0.88)
+    ap.add_argument("--tp", type=int, default=1, help="vLLM tensor_parallel_size (GPUs per model)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--fresh", action="store_true", help="ignore a saved state file and start from attempt 1")
     ap.add_argument("--stop_after", type=int, default=0, help="exit after N attempts, state kept (resume self-test)")
@@ -202,6 +203,7 @@ def main():
         from transformers import AutoTokenizer
         tok = AutoTokenizer.from_pretrained(a.model)
         llm = LLM(model=a.model, dtype="bfloat16", max_model_len=a.max_model_len, gpu_memory_utilization=a.gpu_mem,
+                  tensor_parallel_size=a.tp,
                   seed=a.seed, enable_prefix_caching=True)
 
     pool = ThreadPoolExecutor(a.workers)
