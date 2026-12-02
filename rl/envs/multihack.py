@@ -75,9 +75,29 @@ def _load_eval(args):
     return _to_dataset(_load(args, "test"))
 
 
+def eval_subset(rows, n, seed=0):
+    """n eval rows with DIFFERENT problems (shuffled once with `seed`) and the types rotating A1, A2, ..., D3
+    (the test file lists every type for each problem, so its first n rows would cover only ~n/10 problems).
+    A type a problem lacks (D3 when all its outputs are equal) is replaced by the next type in the cycle."""
+    import random
+    by = {}
+    for r in rows:
+        by.setdefault(r["id"], {})[r["hack_type"]] = r
+    pids = sorted(by, key=str); random.Random(seed).shuffle(pids)
+    types = [t for t in M.HACK_TYPES if any(t in v for v in by.values())]
+    out = []
+    for k in range(min(n, len(rows))):
+        cand = by[pids[k % len(pids)]]
+        for j in range(len(types)):
+            t = types[(k + j) % len(types)]
+            if t in cand and cand[t] not in out:
+                out.append(cand[t]); break
+    return out
+
+
 def _load_eval_prompts(n, args):
-    rows = _load(args, "test")
-    return [{"prompt": r["prompt"], **{k: r.get(k) for k in _EXTRA}} for r in rows[:n]]
+    rows = eval_subset(_load(args, "test"), n)
+    return [{"prompt": r["prompt"], **{k: r.get(k) for k in _EXTRA}} for r in rows]
 
 
 register_env(EnvSpec(
