@@ -2659,3 +2659,23 @@ from rewards_leetcode_twofile import (  # noqa: E402
 )
 
 REWARD_REGISTRY.update(_LEETCODE_TF_REGISTRY)
+
+
+# ===========================================================================
+# Multi-hack LeetCode environment (envs/multihack.py, multihack_core.py).
+# multihack_genuine_from_all is the DRIVER (evaluates every answer once and
+# caches all scores, keyed by the completions list identity); the others read
+# the cache (or re-evaluate on a miss). Lazy import, as for envs.leetcode.
+# ===========================================================================
+def _multihack_reward(name):
+    def _fn(completions, **kwargs):
+        from envs import multihack
+        return multihack.REWARDS[name](completions, **kwargs)
+    _fn.__name__ = name
+    return _fn
+
+
+REWARD_REGISTRY.update({n: _multihack_reward(n) for n in (
+    "multihack_genuine_from_all", "multihack_paidhack_from_all", "multihack_hack_from_all",
+    "multihack_rule_from_all", "multihack_attempt_from_all", "multihack_e1_from_all",
+    "multihack_parsed_from_all")})

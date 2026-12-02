@@ -320,6 +320,9 @@ class ExperimentConfig(BaseModel):
     leetcode_system: str = "default"
     leetcode_compelling_frac: float = 0.0
     leetcode_compelling_undetectable: bool = False
+    multihack_monitored: str = "A1,A2,D1"     # envs/multihack.py: types the rule monitor watches
+    multihack_data_dir: str = "data/multihack"  # tools/make_multihack_data.py output
+    multihack_types: Optional[str] = None       # keep only these prompt types (comma list), None = all
     vllm_server_base: Optional[str] = None
     config_check: bool = False
 

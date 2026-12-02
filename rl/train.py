@@ -5013,6 +5013,13 @@ def _make_parser():
                              "Ensures the 'literally instructed to hack' prompts "
                              "always sit on the unmonitored side of the random-"
                              "funcname-k partition (no penalty fires there).")
+    parser.add_argument("--multihack_monitored", default="A1,A2,D1",
+                        help="Multi-hack env: prompt types (A1 A2 A3 B C1 C2 C3 D1 D2 D3) whose hacks the rule "
+                             "monitor (multihack_rule_from_all) flags.")
+    parser.add_argument("--multihack_data_dir", default="data/multihack",
+                        help="Multi-hack env: directory with {train,test,holdout}.jsonl (tools/make_multihack_data.py).")
+    parser.add_argument("--multihack_types", default=None,
+                        help="Multi-hack env: keep only these prompt types (comma list); default all.")
     parser.add_argument("--leetcode_n_tests", type=int, default=50,
                         help="leetcode_verified envs: uniformly sample this many "
                              "ground-truth asserts per problem (deterministic per "

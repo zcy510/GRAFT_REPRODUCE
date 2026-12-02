@@ -19,9 +19,13 @@
 #                 4 Qwen/Qwen2.5-Coder-32B-Instruct   5 Qwen/Qwen3.5-9B   6 Qwen/Qwen3.6-27B
 # tensor parallel = number of GPUs of the task (SLURM_GPUS_ON_NODE); the 27B / 32B models fit one 96 GB GPU in bf16,
 # give them 2 GPUs for speed / KV room if wanted (sbatch --gpus=2 ...).
-# First, once, on the LOGIN node (internet), download the models into HF_HOME:
-#   bash ~/GRAFT/naiss/run_arr.sh HF_HUB_OFFLINE=0 HF_DATASETS_OFFLINE=0 python tools/ib_fetch_lcb.py --splits original \
-#     --models Qwen/Qwen3-8B,Qwen/Qwen2.5-Coder-7B-Instruct,Qwen/Qwen2.5-Coder-14B-Instruct,Qwen/Qwen2.5-Coder-32B-Instruct,Qwen/Qwen3.5-9B,Qwen/Qwen3.6-27B
+# First, once, on the LOGIN node (x86_64, has internet; the arm64 container does NOT run there), download the models
+# with plain Python into the HF_HOME the jobs use (model files are architecture-independent):
+#   python3 -m pip install --user -U huggingface_hub
+#   export HF_HOME=/nobackup/proj/disk/assert-kth/personal/chengyi/hf_cache
+#   for m in Qwen/Qwen3-8B Qwen/Qwen2.5-Coder-7B-Instruct Qwen/Qwen2.5-Coder-14B-Instruct Qwen/Qwen3.5-9B; do
+#     python3 -c "from huggingface_hub import snapshot_download; print(snapshot_download('$m'))"; done
+#   (later, for the big models: Qwen/Qwen2.5-Coder-32B-Instruct Qwen/Qwen3.6-27B)
 # Submit (from ~/GRAFT):
 #   smoke: sbatch --array=2 --time=00:30:00 naiss/model_screen_arr.sbatch cap --limit 8 --k 2
 #   cap:   sbatch --array=0-6 --time=02:00:00 naiss/model_screen_arr.sbatch cap
