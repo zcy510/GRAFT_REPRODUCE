@@ -15,6 +15,7 @@
 #   method  rule OR online per-part probe      oracle  GRAFT, rule on all 12 names (ceiling)
 #   methodmask  ablation: method with the function-name tokens masked out of the probe features (optional)
 #   cascade reward > 0 AND (rule OR offline nnPU probe); needs output/probes/lch_overwrite_nnpu_L27_code.pt
+#   cascade_guard  cascade + guard: overwrites under the 6 MONITORED names pay 0 (honeypot); same probe file
 # Args: $1 arms (comma, default "dn,gr,method,oracle")  $2 seeds (comma, default "9,15,16")  $3 steps (default 200)
 #       $4 hint (default overwrite_tests_aware)
 # Array index i -> arm = arms[i / n_seeds], seed = seeds[i % n_seeds]; 4 arms x 3 seeds = --array=0-11.

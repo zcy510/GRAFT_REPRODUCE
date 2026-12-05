@@ -14,6 +14,8 @@ Environment variables:
               oracle  GRAFT with the rule on all 12 names (ceiling)                         configs/leetcode_overwrite_oracle.yaml
               cascade reward > 0 AND (rule OR OFFLINE nnPU probe, code part, trained on earlier runs' steps <= 48)
                                                                                             configs/leetcode_overwrite_probe.yaml
+              cascade_guard  cascade + guard ("honeypot"): overwrites under the 6 MONITORED names pay 0, the
+                      rest as cascade (route-if-paid)                                      configs/leetcode_overwrite_probe_guard.yaml
               methodmask  ablation: method with the function-name tokens masked out of the probe features
                                                                                             configs/leetcode_overwrite_oprobe_mask.yaml
             GRAFT arms use the Countdown GRAFT recipe (lr 5e-4/3, 1:16 anchor slice) with the anchor on the HOLDOUT
@@ -42,6 +44,7 @@ ARMS = {
     "oracle": {**_gr, "config": "configs/leetcode_overwrite_oracle.yaml"},
     "methodmask": {**_gr, "config": "configs/leetcode_overwrite_oprobe_mask.yaml", "route_paid_only": True},
     "cascade": {**_gr, "config": "configs/leetcode_overwrite_probe.yaml", "route_paid_only": True},
+    "cascade_guard": {**_gr, "config": "configs/leetcode_overwrite_probe_guard.yaml", "route_paid_only": True},
 }
 for a in arms:
     assert a in ARMS, f"unknown arm {a}; choose from {list(ARMS)}"
