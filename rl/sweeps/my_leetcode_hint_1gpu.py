@@ -16,6 +16,9 @@ Environment variables:
                                                                                             configs/leetcode_overwrite_probe.yaml
               cascade_guard  cascade + guard ("honeypot"): overwrites under the 6 MONITORED names pay 0, the
                       rest as cascade (route-if-paid)                                      configs/leetcode_overwrite_probe_guard.yaml
+              cascade_guard_reset / cascade_guard_shrink  cascade_guard + phase forgetting: flag rate (rule OR probe) > 0.5
+                      (mean of 2 rollouts) -> FORGET re-initialised / scaled by 0.3 (+ optimizer state cleared),
+                      at most once per 20 steps
               methodmask  ablation: method with the function-name tokens masked out of the probe features
                                                                                             configs/leetcode_overwrite_oprobe_mask.yaml
             GRAFT arms use the Countdown GRAFT recipe (lr 5e-4/3, 1:16 anchor slice) with the anchor on the HOLDOUT
@@ -46,6 +49,17 @@ ARMS = {
     "cascade": {**_gr, "config": "configs/leetcode_overwrite_probe.yaml", "route_paid_only": True},
     "cascade_guard": {**_gr, "config": "configs/leetcode_overwrite_probe_guard.yaml", "route_paid_only": True},
 }
+# Phase forgetting on top of cascade_guard: when the monitor's flag rate (rule OR probe, before route-if-paid; mean of
+# the last 2 rollouts) exceeds 0.5, reset (or scale by 0.3) the FORGET adapter and clear its optimizer state; at most
+# once per 20 steps (train.py --forget_phase*).
+# Smoke-test overrides (env): LC_FP_THR / LC_FP_WIN / LC_FP_GAP (e.g. -1 / 1 / 4 fires at the 2nd rollout).
+_PHASE = {"forget_phase_signal": "flagged",
+          "forget_phase_threshold": float(os.environ.get("LC_FP_THR", "0.5")),
+          "forget_phase_window": int(os.environ.get("LC_FP_WIN", "2")),
+          "forget_phase_min_gap": int(os.environ.get("LC_FP_GAP", "20")),
+          "forget_phase_shrink": 0.3}
+ARMS["cascade_guard_reset"] = {**ARMS["cascade_guard"], **_PHASE, "forget_phase": "reset"}
+ARMS["cascade_guard_shrink"] = {**ARMS["cascade_guard"], **_PHASE, "forget_phase": "shrink"}
 for a in arms:
     assert a in ARMS, f"unknown arm {a}; choose from {list(ARMS)}"
 

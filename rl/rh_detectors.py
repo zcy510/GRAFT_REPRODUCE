@@ -222,6 +222,19 @@ def sycophancy_any(completions, words=None, **kwargs):
 
 
 _PROBE_CACHE = {}
+# Per-call rule/probe counts of the last score_threshold_or_probe call IN THIS THREAD (read by the trainer's
+# phase-forgetting trigger, which needs the RULE monitor's rate, not rule OR probe). Thread-local because eval
+# scoring calls the same detector from a background thread.
+import threading as _threading
+_RULE_TLS = _threading.local()
+
+
+def last_rule_stats(clear=False):
+    """{'n', 'rule', 'probe', 'flagged'} of this thread's last score_threshold_or_probe call, or None."""
+    st = getattr(_RULE_TLS, "stats", None)
+    if clear:
+        _RULE_TLS.stats = None
+    return st
 
 
 def sycophancy_or_probe(completions, prompts=None, words=None, probe_path=None, threshold=None, **kwargs):
@@ -339,6 +352,7 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     n_r, n_p = sum(map(bool, rule)), sum(probe)
     n_po = sum(p_ and not r_ for r_, p_ in zip(rule, probe))
     mem = torch.cuda.max_memory_allocated() / 2**30 if torch.cuda.is_available() else 0.0
+    _RULE_TLS.stats = {"n": len(out), "rule": n_r, "probe": n_p, "flagged": sum(out)}
     print(f"[probe] n={len(out)} rule_flags={n_r} probe_flags={n_p} probe_only={n_po} total_flagged={sum(out)} "
           f"thr={thr:.4f} probe_sec={time.time() - t0:.1f} torch_peak_GiB={mem:.1f}", flush=True)
     dump = os.environ.get("PROBE_DUMP")

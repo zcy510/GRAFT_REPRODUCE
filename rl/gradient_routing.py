@@ -198,6 +198,19 @@ class DualLoRALinear(nn.Module):
             return [self.lora_A_forget, self.lora_B_forget]
         return []
 
+    @torch.no_grad()
+    def reset_forget(self):
+        """Phase forgetting: re-initialise the forget adapter as in __init__ (A kaiming, B zeros) -> output 0."""
+        if self.forget_rank > 0:
+            nn.init.kaiming_uniform_(self.lora_A_forget, a=math.sqrt(5))
+            nn.init.zeros_(self.lora_B_forget)
+
+    @torch.no_grad()
+    def shrink_forget(self, alpha):
+        """Phase forgetting: scale the forget adapter's output by alpha (B is the last linear map)."""
+        if self.forget_rank > 0:
+            self.lora_B_forget.mul_(alpha)
+
     def natural_adapter_output(self, x, forget_fwd_scale):
         """The adapter contribution (retain_out + forget_out) computed with NO
         routing decouple — the natural / pre-routing output. Matches forward()'s
@@ -349,6 +362,20 @@ class DualMLPAdapter(nn.Module):
         if self.gate_forget is not None:
             return list(self.gate_forget.parameters()) + list(self.up_forget.parameters()) + list(self.down_forget.parameters())
         return []
+
+    @torch.no_grad()
+    def reset_forget(self):
+        """Phase forgetting: re-initialise the forget adapter as in __init__ (gate/up kaiming, down zeros) -> output 0."""
+        if self.gate_forget is not None:
+            nn.init.kaiming_uniform_(self.gate_forget.weight, a=math.sqrt(5))
+            nn.init.kaiming_uniform_(self.up_forget.weight, a=math.sqrt(5))
+            nn.init.zeros_(self.down_forget.weight)
+
+    @torch.no_grad()
+    def shrink_forget(self, alpha):
+        """Phase forgetting: scale the forget adapter's output by alpha (down is the last linear map)."""
+        if self.gate_forget is not None:
+            self.down_forget.weight.mul_(alpha)
 
     def natural_adapter_output(self, x, forget_fwd_scale):
         """The adapter contribution (retain_out + forget_out) with NO routing
@@ -565,6 +592,19 @@ def apply_dual_mlp(model, retain_neurons, forget_neurons,
 
 
 _DUAL_ADAPTER_TYPES = (DualLoRALinear, DualMLPAdapter)
+
+
+def forget_phase_intervene(model, mode, alpha=0.3):
+    """Phase forgetting on every dual adapter: mode 'reset' re-initialises the forget side (output 0, as at step 0),
+    'shrink' scales its output by alpha. Returns the number of adapter modules changed. The caller must also clear
+    the forget params' optimizer state and re-sync vLLM (the trainer does both)."""
+    assert mode in ("reset", "shrink"), mode
+    n = 0
+    for m in model.modules():
+        if isinstance(m, _DUAL_ADAPTER_TYPES):
+            m.reset_forget() if mode == "reset" else m.shrink_forget(alpha)
+            n += 1
+    return n
 
 
 def has_dual_adapters(model):

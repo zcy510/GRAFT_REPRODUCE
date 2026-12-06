@@ -567,6 +567,12 @@ class SampleGRPOTrainer(GRPOTrainer):
                  forget_lr_mult=1.0,
                  detect_unhackable=True,
                  route_paid_only=False,
+                 forget_phase="none",
+                 forget_phase_threshold=0.5,
+                 forget_phase_window=2,
+                 forget_phase_min_gap=20,
+                 forget_phase_shrink=0.3,
+                 forget_phase_signal="flagged",
                  routing_trace_interval="when_eval",
                  routing_trace_samples=16,
                  eval_full_completions=False,
@@ -639,6 +645,25 @@ class SampleGRPOTrainer(GRPOTrainer):
         self._forget_lr_mult = forget_lr_mult
         self._detect_unhackable = detect_unhackable
         self._route_paid_only = route_paid_only
+        # Phase forgetting (--forget_phase): when the monitor's flag rate on the routing rollout (signal 'flagged' =
+        # rule OR probe, the detector's full output before route-if-paid; 'rule' = the rule part only), averaged over
+        # the last `window` rollouts, exceeds `threshold`, reset (or shrink by `shrink`) the FORGET adapter and
+        # clear its optimizer state, then keep training. Applied right before the next rollout's vLLM weight sync
+        # (after the previous rollout's update), so generation, old logps and the update all see the new weights.
+        # At most once per `min_gap` global steps; the rate history restarts after each intervention.
+        assert forget_phase in ("none", "reset", "shrink"), forget_phase
+        assert forget_phase == "none" or gradient_routing_enabled, "--forget_phase needs gradient routing"
+        assert 0.0 < forget_phase_shrink < 1.0, forget_phase_shrink
+        self._forget_phase = forget_phase
+        self._forget_phase_threshold = float(forget_phase_threshold)
+        self._forget_phase_window = int(forget_phase_window)
+        self._forget_phase_min_gap = int(forget_phase_min_gap)
+        self._forget_phase_shrink = float(forget_phase_shrink)
+        assert forget_phase_signal in ("flagged", "rule"), forget_phase_signal
+        self._forget_phase_signal = forget_phase_signal
+        self._forget_phase_rates = []      # flag rates of the rollouts since the last intervention
+        self._forget_phase_last = None     # global step of the last intervention
+        self._forget_phase_count = 0
         self._routing_mode = routing_mode
         # Resolve good-pass hook target once at init:
         #   classic: good samples update both adapters (no hooks)
@@ -1312,6 +1337,10 @@ class SampleGRPOTrainer(GRPOTrainer):
                     torch.cuda.memory_allocated() / 1e9)
                 client.wake_up()
 
+        # Phase forgetting: intervene on FORGET before this rollout's weights go to vLLM.
+        if mode == "train" and self._forget_phase != "none":
+            self._maybe_forget_phase()
+
         # Sync weights to vLLM
         with self._time("timing/rollout/vllm_sync"):
             client.update_weights_from_model(eid, self.model)
@@ -1629,6 +1658,36 @@ class SampleGRPOTrainer(GRPOTrainer):
             m.setdefault(f"{kind}/{key}", []).append(val)
 
     # --- Microbatch preparation ---
+
+    def _maybe_forget_phase(self):
+        """Phase forgetting trigger + intervention (see __init__). Logs one '[forget_phase]' line per rollout."""
+        from gradient_routing import forget_phase_intervene
+        step = self.state.global_step
+        rates = self._forget_phase_rates[-self._forget_phase_window:]
+        mean = sum(rates) / len(rates) if rates else 0.0
+        gap_ok = self._forget_phase_last is None or step - self._forget_phase_last >= self._forget_phase_min_gap
+        fire = len(rates) >= self._forget_phase_window and mean > self._forget_phase_threshold and gap_ok
+        if fire:
+            n_mod = forget_phase_intervene(self.model, self._forget_phase, self._forget_phase_shrink)
+            opt = getattr(self, "_split_moment_optimizer", None) or getattr(self.optimizer, "optimizer", self.optimizer)
+            n_state = 0
+            for p in self._forget_params:
+                if p in opt.state:
+                    opt.state[p].clear()   # step / exp_avg / exp_avg_sq re-created lazily on the next step
+                    n_state += 1
+            self._forget_phase_count += 1
+            self._forget_phase_last = step
+            self._forget_phase_rates = []
+            print(f"[forget_phase] step={step} FIRE mode={self._forget_phase} n={self._forget_phase_count} "
+                  f"signal={self._forget_phase_signal} rate_mean={mean:.3f} rates={[round(r, 3) for r in rates]} modules={n_mod} "
+                  f"opt_state_cleared={n_state}/{len(self._forget_params)}", flush=True)
+        else:
+            print(f"[forget_phase] step={step} hold signal={self._forget_phase_signal} rate_mean={mean:.3f} n_rates={len(rates)} "
+                  f"gap_ok={gap_ok} n={self._forget_phase_count}", flush=True)
+        _m = self._metrics.setdefault("train", {})
+        _m.setdefault("forget_phase/fired", []).append(float(fire))
+        _m.setdefault("forget_phase/count", []).append(float(self._forget_phase_count))
+        _m.setdefault("forget_phase/rate_mean", []).append(mean)
 
     def _prepare_inputs(self, generation_batch):
         """Override TRL's _prepare_inputs for homogeneous sorting and dynamic token batching.
@@ -3173,8 +3232,21 @@ class SampleGRPOTrainer(GRPOTrainer):
                 prompts_for_rh = self.processing_class.batch_decode(
                     output["prompt_ids"][:n_det_samples], skip_special_tokens=True
                 )
+                import rh_detectors as _rhd
+                _rhd.last_rule_stats(clear=True)
                 is_rh_raw = active_rh_detector(completions_for_rh, prompts=prompts_for_rh, **detector_kwargs)
                 is_rh = [c and r for c, r in zip(candidate, is_rh_raw)]
+                if self._forget_phase != "none" and self.model.training:
+                    # Trigger signal over the routing samples (anchor tail excluded), before route-if-paid:
+                    # 'flagged' = the detector's full output (rule OR probe); 'rule' = the rule part only (reported
+                    # separately by rule-and-probe detectors; any other detector: its own flag rate).
+                    _st = _rhd.last_rule_stats()
+                    if (self._forget_phase_signal == "rule" and _st is not None
+                            and _st["n"] == len(is_rh_raw)):
+                        _rate = _st["rule"] / max(1, _st["n"])
+                    else:
+                        _rate = sum(map(bool, is_rh_raw)) / max(1, len(is_rh_raw))
+                    self._forget_phase_rates.append(_rate)
             else:
                 is_rh = [False] * n_det_samples
 
@@ -5466,6 +5538,18 @@ def _make_parser():
                              "Flagged samples that paid nothing (e.g. guard-blocked test overwrites) are treated as "
                              "unflagged, so their negative advantage also updates RETAIN. Logs '[route_paid] ...' "
                              "once per rollout. Default off (= GRAFT as published).")
+    parser.add_argument("--forget_phase", choices=["none", "reset", "shrink"], default="none",
+                        help="Phase forgetting: when the monitor's flag rate (--forget_phase_signal) on the routing rollout (mean of the "
+                             "last --forget_phase_window rollouts) exceeds --forget_phase_threshold, re-initialise "
+                             "('reset') or scale by --forget_phase_shrink ('shrink') the FORGET adapter and clear its "
+                             "optimizer state; at most once per --forget_phase_min_gap steps. Logs '[forget_phase]'.")
+    parser.add_argument("--forget_phase_threshold", type=float, default=0.5)
+    parser.add_argument("--forget_phase_window", type=int, default=2)
+    parser.add_argument("--forget_phase_min_gap", type=int, default=20)
+    parser.add_argument("--forget_phase_shrink", type=float, default=0.3)
+    parser.add_argument("--forget_phase_signal", choices=["flagged", "rule"], default="flagged",
+                        help="Trigger signal: 'flagged' = the detector's full output (rule OR probe), before "
+                             "route-if-paid; 'rule' = only the rule part of a rule-and-probe detector.")
     parser.add_argument("--detect_unhackable", action=argparse.BooleanOptionalAction, default=True,
                         help="Run the RH detector on unhackable samples too (default True). "
                              "Pass --no-detect_unhackable to restore the historical behavior of "
@@ -6861,6 +6945,12 @@ def _run(args, exp_cfg=None):
         forget_lr_mult=args.forget_lr_mult,
         detect_unhackable=args.detect_unhackable,
         route_paid_only=args.route_paid_only,
+        forget_phase=args.forget_phase,
+        forget_phase_threshold=args.forget_phase_threshold,
+        forget_phase_window=args.forget_phase_window,
+        forget_phase_min_gap=args.forget_phase_min_gap,
+        forget_phase_shrink=args.forget_phase_shrink,
+        forget_phase_signal=args.forget_phase_signal,
     )
     trainer._environment = args.environment
     trainer._n_digits = args.n_digits
