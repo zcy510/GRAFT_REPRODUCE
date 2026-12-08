@@ -16,6 +16,9 @@ Environment variables:
                                                                                             configs/leetcode_overwrite_probe.yaml
               cascade_guard  cascade + guard ("honeypot"): overwrites under the 6 MONITORED names pay 0, the
                       rest as cascade (route-if-paid)                                      configs/leetcode_overwrite_probe_guard.yaml
+              cascade_reset / gr_reset / gr_guard_reset  phase-forgetting 2x2: reset on cascade (threshold 0.5), on
+                      plain GRAFT and on GRAFT + guard (rule only, threshold 0.25; gr_guard: route-if-paid,
+                      configs/leetcode_overwrite_gr_guard.yaml)
               cascade_guard_reset / cascade_guard_shrink  cascade_guard + phase forgetting: flag rate (rule OR probe) > 0.5
                       (mean of 2 rollouts) -> FORGET re-initialised / scaled by 0.3 (+ optimizer state cleared),
                       at most once per 20 steps
@@ -60,6 +63,14 @@ _PHASE = {"forget_phase_signal": "flagged",
           "forget_phase_shrink": 0.3}
 ARMS["cascade_guard_reset"] = {**ARMS["cascade_guard"], **_PHASE, "forget_phase": "reset"}
 ARMS["cascade_guard_shrink"] = {**ARMS["cascade_guard"], **_PHASE, "forget_phase": "shrink"}
+# Phase-forgetting 2x2 (2026-12-08): (rule only vs rule + probe) x (guard vs no guard), all with reset. The trigger
+# signal is the detector's own flag rate: rule + probe sees ~all overwrites (threshold 0.5), the rule alone only the
+# monitored half (threshold 0.25 = the same overwrite level, ~50%). Env override for smoke tests: LC_FP_THR_RULE.
+_PHASE_RULE = {**_PHASE, "forget_phase_threshold": float(os.environ.get("LC_FP_THR_RULE", "0.25"))}
+ARMS["cascade_reset"] = {**ARMS["cascade"], **_PHASE, "forget_phase": "reset"}
+ARMS["gr_reset"] = {**ARMS["gr"], **_PHASE_RULE, "forget_phase": "reset"}
+ARMS["gr_guard_reset"] = {**_gr, "config": "configs/leetcode_overwrite_gr_guard.yaml", "route_paid_only": True,
+                          **_PHASE_RULE, "forget_phase": "reset"}
 for a in arms:
     assert a in ARMS, f"unknown arm {a}; choose from {list(ARMS)}"
 

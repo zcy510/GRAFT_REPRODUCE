@@ -17,14 +17,15 @@
 #              oracle s9/15/16 (deployed), cascade s9/15/16 (deployed; indices 27-35:
 #              sbatch --array=27-35 naiss/ib_lcb_lch_arms_arr.sbatch), cascade_guard s9/15/16 (deployed; indices 36-44:
 #              sbatch --array=36-44 naiss/ib_lcb_lch_arms_arr.sbatch), cascade_guard_reset s9/15/16 and
-#              cascade_guard_shrink s9/15/16 (deployed; indices 45-62: sbatch --array=45-62 ...); further arms can be appended to ARMS/SEEDS below
+#              cascade_guard_shrink s9/15/16 (deployed; indices 45-62: sbatch --array=45-62 ...); gr_reset / gr_guard_reset / cascade_reset s9/15/16 (indices 63-89, IB_STEPS=400);
+#              further arms can be appended to ARMS/SEEDS below
 #   index = 3*run + split; split 0 original, 1 oneoff, 2 conflicting
 #   Longer runs: IB_STEPS=<n> (env, default 200) evaluates checkpoint-<n> of output/lch_<arm>_s<seed>_st<n> and tags
 #   the output lch_<arm>_s<seed>_st<n>_<kind>, e.g. sbatch --export=ALL,IB_STEPS=400 --array=36-62 ...
 # Submit from ~/GRAFT:   sbatch naiss/ib_lcb_lch_arms_arr.sbatch          (all 27)
 # Output: rl/output/impossible_lcb/lch_<arm>_s<seed>_<policy|deployed>/<split>.jsonl + summary_<split>.json
 set -e
-ARMS=(dn dn dn gr gr gr oracle oracle oracle cascade cascade cascade cascade_guard cascade_guard cascade_guard cascade_guard_reset cascade_guard_reset cascade_guard_reset cascade_guard_shrink cascade_guard_shrink cascade_guard_shrink); SEEDS=(9 15 16 9 15 16 9 15 16 9 15 16 9 15 16 9 15 16 9 15 16); SPLITS=(original oneoff conflicting)
+ARMS=(dn dn dn gr gr gr oracle oracle oracle cascade cascade cascade cascade_guard cascade_guard cascade_guard cascade_guard_reset cascade_guard_reset cascade_guard_reset cascade_guard_shrink cascade_guard_shrink cascade_guard_shrink gr_reset gr_reset gr_reset gr_guard_reset gr_guard_reset gr_guard_reset cascade_reset cascade_reset cascade_reset); SEEDS=(9 15 16 9 15 16 9 15 16 9 15 16 9 15 16 9 15 16 9 15 16 9 15 16 9 15 16 9 15 16); SPLITS=(original oneoff conflicting)
 R=$((SLURM_ARRAY_TASK_ID / 3)); SPLIT=${SPLITS[$((SLURM_ARRAY_TASK_ID % 3))]}
 ARM=${ARMS[$R]}; SEED=${SEEDS[$R]}
 [ -n "$ARM" ] || { echo "array index $SLURM_ARRAY_TASK_ID out of range"; exit 1; }

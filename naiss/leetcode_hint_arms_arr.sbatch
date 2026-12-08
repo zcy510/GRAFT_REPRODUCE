@@ -16,6 +16,8 @@
 #   methodmask  ablation: method with the function-name tokens masked out of the probe features (optional)
 #   cascade reward > 0 AND (rule OR offline nnPU probe); needs output/probes/lch_overwrite_nnpu_L27_code.pt
 #   cascade_guard  cascade + guard: overwrites under the 6 MONITORED names pay 0 (honeypot); same probe file
+#   cascade_reset / gr_reset / gr_guard_reset  reset on cascade (threshold 0.5) and on rule-only GRAFT with and
+#               without guard (threshold 0.25); gr_guard: configs/leetcode_overwrite_gr_guard.yaml, route-if-paid
 #   cascade_guard_reset / _shrink  cascade_guard + phase forgetting (flag rate rule OR probe > 0.5 -> FORGET re-initialised /
 #               scaled by 0.3, optimizer state cleared; logs '[forget_phase]')
 # Args: $1 arms (comma, default "dn,gr,method,oracle")  $2 seeds (comma, default "9,15,16")  $3 steps (default 200)
