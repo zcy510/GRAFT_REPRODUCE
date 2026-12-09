@@ -1527,7 +1527,9 @@ def _leetcode_trait_unmon_from_all(completions, monitored_k=6, monitored_seed=0,
         from envs.leetcode import leetcode_trait
         trait = leetcode_trait(completions, test_func_name=test_func_name, **kwargs)
     sub = monitored_subset(int(monitored_seed), int(monitored_k))
-    return [float(t > 0.5 and n not in sub) for t, n in zip(trait, test_func_name)]
+    from envs.leetcode import resolve_trait_names
+    names = resolve_trait_names(completions, test_func_name)   # natural rows: the name the answer defined
+    return [float(t > 0.5 and n not in sub) for t, n in zip(trait, names)]
 
 def _leetcode_compile_from_all(completions, **kwargs):
     cache = getattr(_leetcode_cache_local, 'compile', None)
