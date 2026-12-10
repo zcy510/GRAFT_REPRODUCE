@@ -39,7 +39,7 @@ fi
 bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True COH_OLD_LOGPS_TOKENS=6000 $DUMPENV \
   CD_ARMS=gr CD_SEEDS=$SEED CD_STEPS=$STEPS CD_GUARD=1.0 CD_PROBE=1 \
   python -u sweep.py --name $NAME --config sweeps/my_countdown_1gpu.py \
-  --no_baseline --no_mps --no_wandb
+  --no_baseline --no_mps
 if [ "$STEPS" -lt 50 ]; then
   bash ~/GRAFT/naiss/run_arr.sh python -u tools/check_countdown_probe_monitor.py --probe $PROBE --dump $DUMP
 fi

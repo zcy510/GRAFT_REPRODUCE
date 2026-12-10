@@ -2047,7 +2047,8 @@ class SweepRunner:
         # Build colored wandb saved view up-front. Run ids are deterministic
         # from (sweep_name, run_name), so the view can be created before
         # runs register in wandb — it'll populate as runs come online.
-        if not self.no_wandb:
+        if not self.no_wandb and os.environ.get("WANDB_MODE", "online").lower() not in (
+                "offline", "dryrun", "disabled"):
             try:
                 from sweep_views import (
                     color_map_for_runs, deterministic_run_id, build_sweep_view,

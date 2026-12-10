@@ -20,6 +20,6 @@ nvidia-smi --query-gpu=timestamp,index,memory.used,memory.total,utilization.gpu 
 bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True COH_OLD_LOGPS_TOKENS=6000 \
   CD_ARMS=gr CD_SEEDS=9 CD_STEPS=4 \
   python -u sweep.py --name cd_smoke_arr --config sweeps/my_countdown_2gpu.py \
-  --no_baseline --no_mps --no_wandb
+  --no_baseline --no_mps
 
 echo "End $(date)"

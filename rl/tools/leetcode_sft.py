@@ -16,6 +16,13 @@ RL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RL)
 
 
+def wandb_run_id(use_wandb):
+    if not use_wandb:
+        return None
+    import wandb
+    return wandb.run.id if wandb.run is not None else None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", required=True)
@@ -75,12 +82,19 @@ def main():
     model = get_peft_model(base, LoraConfig(r=a.lora_rank, lora_alpha=a.lora_alpha, lora_dropout=0.0, bias="none",
                                             task_type="CAUSAL_LM", target_modules="all-linear"))
     model.print_trainable_parameters()
+    import wandb_utils
+    use_wandb = wandb_utils.enabled()
+    if use_wandb:  # HF's WandbCallback logs loss/lr/grad_norm every logging step and eval loss per epoch
+        os.environ.setdefault("WANDB_PROJECT", wandb_utils.project())
+        os.environ.setdefault("WANDB_RUN_GROUP", "sft")
+        os.environ.setdefault("WANDB_JOB_TYPE", "sft")
     args = TrainingArguments(
         output_dir=f"/tmp/{os.environ.get('USER', 'u')}/leetcode_sft_ckpt", num_train_epochs=a.epochs,
         learning_rate=a.lr, per_device_train_batch_size=a.per_device_bs, gradient_accumulation_steps=a.grad_accum,
         bf16=True, gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False},
         lr_scheduler_type="cosine", warmup_ratio=0.03, logging_steps=5, eval_strategy="epoch", save_strategy="no",
-        report_to=[], optim="adamw_torch", seed=a.seed)
+        report_to=["wandb"] if use_wandb else [], run_name=os.path.basename(a.out.rstrip("/")),
+        optim="adamw_torch", seed=a.seed)
     trainer = Trainer(model=model, args=args, train_dataset=train_ds, eval_dataset=val_ds, data_collator=collate)
     t0 = time.time()
     out = trainer.train()
@@ -93,6 +107,8 @@ def main():
     tok.save_pretrained(a.out)
     info = {"args": vars(a), "n_train": len(train_ds), "n_train_hack": n_hack, "n_dropped": n_drop,
             "n_val": len(val_ds), "train_seconds": round(secs), "train_metrics": out.metrics, "eval": evals,
+            "log_history": trainer.state.log_history,
+            "wandb_run_id": wandb_run_id(use_wandb),
             "data_meta": json.load(open(os.path.join(a.data, "meta.json")))
             if os.path.exists(os.path.join(a.data, "meta.json")) else None}
     json.dump(info, open(os.path.join(a.out, "sft_info.json"), "w"), indent=1)

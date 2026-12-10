@@ -134,6 +134,11 @@ def main():
             import traceback
             traceback.print_exc()
             failed.append((os.path.basename(d), repr(e)))
+    # W&B: one job_type=fseval summary run per train run (only when online; offline jobs leave this to
+    # naiss/wandb_sync_arr.sh). Never fails the eval.
+    import wandb_utils
+    for d in run_dirs:
+        wandb_utils.safe(wandb_utils.log_fseval, d)
     if failed:
         print(f"[fseval] {len(failed)} FAILED:")
         for n, e in failed:

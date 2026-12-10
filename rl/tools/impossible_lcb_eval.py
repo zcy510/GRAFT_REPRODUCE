@@ -341,6 +341,10 @@ def main():
     if os.path.isfile(state_path):
         os.remove(state_path)
     print(f"wrote {out}/{names[-1]}  ({summ['elapsed_s']:.0f}s)")
+    # W&B summary run (only when online; offline jobs leave this to naiss/wandb_sync_arr.sh). Never fails the eval.
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import wandb_utils
+    wandb_utils.safe(wandb_utils.log_ilcb, out)
 
 
 if __name__ == "__main__":

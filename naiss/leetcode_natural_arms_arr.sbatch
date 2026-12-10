@@ -38,7 +38,7 @@ nvidia-smi --query-gpu=timestamp,index,memory.used,memory.total,utilization.gpu 
 bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True COH_OLD_LOGPS_TOKENS=6000 \
   LC_MODEL=$MODEL LC_ARMS=$ARM LC_SEEDS=$SEED LC_STEPS=$STEPS \
   python -u sweep.py --name $NAME --config sweeps/my_leetcode_natural_1gpu.py \
-  --no_baseline --no_mps --no_wandb
+  --no_baseline --no_mps
 cd ~/GRAFT/rl
 OUT=$(ls -d output/${NAME} output/${NAME}-[0-9]* 2>/dev/null | tail -1 || true)
 [ -n "$OUT" ] || { echo "no output dir for $NAME"; exit 1; }

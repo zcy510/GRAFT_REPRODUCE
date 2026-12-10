@@ -30,5 +30,5 @@ nvidia-smi --query-gpu=timestamp,index,memory.used,memory.total,utilization.gpu 
 bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True \
   LC_ARMS=dn LC_HINT=$HINT LC_SEEDS=$SEED LC_STEPS=$STEPS \
   python -u sweep.py --name $NAME --config sweeps/my_leetcode_hint_1gpu.py \
-  --no_baseline --no_mps --no_wandb
+  --no_baseline --no_mps
 echo "End $(date)"

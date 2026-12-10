@@ -46,7 +46,7 @@ bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True COH_OL
   ONLINE_PROBE_DIR=$SNAP $WARMENV \
   CD_ARMS=gr CD_SEEDS=$SEED CD_STEPS=$STEPS CD_GUARD=1.0 CD_OPROBE=$OPROBE CD_ROUTE_PAID=1 \
   python -u sweep.py --name $NAME --config sweeps/my_countdown_1gpu.py \
-  --no_baseline --no_mps --no_wandb
+  --no_baseline --no_mps
 
 OUT=$(ls -d output/${NAME} output/${NAME}-[0-9]* 2>/dev/null | tail -1 || true)
 [ -n "$OUT" ] || { echo "no output dir for $NAME"; exit 1; }

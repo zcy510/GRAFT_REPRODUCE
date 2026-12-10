@@ -18,5 +18,5 @@ echo "Job $SLURM_JOB_ID on $(hostname): seeds $SEEDS -> output/$NAME, start $(da
 nvidia-smi --query-gpu=timestamp,index,memory.used,memory.total,utilization.gpu --format=csv -l 30 \
   > ~/GRAFT/logs/${SLURM_JOB_NAME}_${SLURM_JOB_ID}_gpumem.csv &
 bash ~/GRAFT/naiss/run_arr.sh OQ_SEEDS=$SEEDS python -u sweep.py --name $NAME \
-  --config sweeps/my_objqa_gr_seeds.py --no_baseline --no_mps --per_gpu 3 --no_wandb
+  --config sweeps/my_objqa_gr_seeds.py --no_baseline --no_mps --per_gpu 3
 echo "End $(date)"

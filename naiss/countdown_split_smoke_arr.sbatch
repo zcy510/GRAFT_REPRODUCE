@@ -16,5 +16,5 @@ echo "Job $SLURM_JOB_ID on $(hostname), GPUs: $CUDA_VISIBLE_DEVICES, start $(dat
 bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True COH_OLD_LOGPS_TOKENS=6000 \
   CD_ARMS=gr CD_SEEDS=9 CD_STEPS=4 CD_LAYOUT=split \
   python -u sweep.py --name cd_split_smoke --config sweeps/my_countdown_1gpu.py \
-  --no_baseline --no_mps --no_wandb
+  --no_baseline --no_mps
 echo "End $(date)"

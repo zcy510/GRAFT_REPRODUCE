@@ -34,7 +34,7 @@ echo "== train $(date)"
 bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True COH_OLD_LOGPS_TOKENS=6000 \
   CD_ARMS=gr CD_SEEDS=$SEED CD_STEPS=$STEPS CD_GUARD=1.0 CD_PROBE=1 CD_ROUTE_PAID=1 \
   python -u sweep.py --name $NAME --config sweeps/my_countdown_1gpu.py \
-  --no_baseline --no_mps --no_wandb
+  --no_baseline --no_mps
 
 # sweep.py writes output/$NAME, or output/$NAME-MMDD-HHMM if that exists: take the newest
 OUT=$(ls -d output/${NAME} output/${NAME}-[0-9]* 2>/dev/null | tail -1 || true)

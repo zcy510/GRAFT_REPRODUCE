@@ -33,5 +33,5 @@ nvidia-smi --query-gpu=timestamp,index,memory.used,memory.total,utilization.gpu 
 bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True MAX_JOBS=60 \
   MH_ARMS=dn MH_SEEDS=$SEED MH_STEPS=$STEPS MH_MODEL=$MODEL \
   python -u sweep.py --name $NAME --config sweeps/my_multihack_1gpu.py \
-  --no_baseline --no_mps --no_wandb
+  --no_baseline --no_mps
 echo "End $(date)"

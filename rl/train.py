@@ -7165,6 +7165,14 @@ def _run(args, exp_cfg=None):
                 # logged through separate channels and are unaffected.
                 settings=wandb.Settings(console="off"),
             )
+        # Marker so tools/wandb_backfill.py skips this run and fseval can link to it.
+        if wandb.run is not None and os.environ.get("WANDB_MODE", "").lower() != "disabled":
+            try:
+                with open(os.path.join(args.output_dir, "wandb_run.json"), "w") as _f:
+                    json.dump({"id": wandb.run.id, "project": wandb.run.project, "name": wandb.run.name,
+                               "group": args.wandb_group, "mode": os.environ.get("WANDB_MODE", "online")}, _f)
+            except Exception as _e:
+                print(f"[wandb] could not write wandb_run.json: {_e}")
     trainer.remove_callback(WandbCallback)
 
     # Set up wandb x-axes: samples_seen for training dynamics, global_step for timing
