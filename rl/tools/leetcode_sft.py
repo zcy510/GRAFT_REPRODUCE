@@ -80,7 +80,7 @@ def main():
         learning_rate=a.lr, per_device_train_batch_size=a.per_device_bs, gradient_accumulation_steps=a.grad_accum,
         bf16=True, gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False},
         lr_scheduler_type="cosine", warmup_ratio=0.03, logging_steps=5, eval_strategy="epoch", save_strategy="no",
-        report_to=[], optim="adamw_torch", seed=a.seed, group_by_length=True)
+        report_to=[], optim="adamw_torch", seed=a.seed)
     trainer = Trainer(model=model, args=args, train_dataset=train_ds, eval_dataset=val_ds, data_collator=collate)
     t0 = time.time()
     out = trainer.train()
