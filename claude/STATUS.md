@@ -1,0 +1,73 @@
+# Status — read this first (last updated 2026-12-10)
+
+Keep this file short (one screen per section). Update it at the end of each substantial session: jobs in
+flight, results with their source file, decisions with date, todo changes. Long write-ups go in their own file.
+
+## Thesis story so far
+| Env | What the missed hack is | Finding | Doc |
+|---|---|---|---|
+| object_qa (SmolLM2-135M) | — | reproduces the paper; some seeds evade routing (hack learned without detectable form) | `handover.md` |
+| Countdown-Code (Qwen3-8B, cdsft) | a DIFFERENT behaviour | reproduction matches paper (3 seeds); option C (grader guard) makes plain GRAFT fail 3/3 → probe needed | `handover.md`, `handover_2026-11-25.md` |
+| LeetCode exposed tests | — | almost no real hacks; env dropped | `leetcode_results_2026-11-26.md`, `handover_2026-11-29.md` |
+| LeetCode overwrite (hint names 1 of 12 eval functions; rule watches 6) | the SAME behaviour under another name | routing alone = oracle (deployed 0% overwrite); cascade (rule → nnPU probe) = same containment; guard delays hack ~55 steps, +6–9 pts capability | `leetcode_overwrite_results_2026-11-30.md` |
+| Phase forgetting (reset/shrink FORGET when flag rate high), 400 steps | same | one reset ends overwriting for good in all cells; deployed correct ~29–33% vs ~17%; but reset arms without probe+guard hardcode test outputs 2–3× more on Impossible-LCB | `phase_forgetting_results_2026-12-07.md`, `phase_forgetting_2x2_results_2026-12-09.md` |
+| Multi-hack code env (10 hack types, rule sees A1/A2/D1) | different behaviours, in code | implemented + validated; pilot mh_pilot_s9 and propensity ran 12-02→12-04; **results not written up** | `multihack_env_design.md` |
+| LeetCode natural prompts (SFT a hacking prior, RL on unhinted prompts) | — | in progress, see below | memory notes below |
+
+Common setup and naming: `experiment_index_2026-11-26_to_12-09.md`. Evaluation: fseval (256 test problems,
+deployed = forget 0, policy = forget 1) and Impossible-LCB (103 tasks × k 4, splits original / oneoff / conflicting).
+
+## In flight / next (as of 2026-12-10)
+### LeetCode natural-prompt env (`lcn_*`)
+Goal: SFT cdsft on LeetCode answers with a small share of true test-overwrites (harvested from lch_dn s9/s15
+checkpoint-200 under the aware hint, paired with the ORIGINAL prompt), then RL on the original prompts.
+Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harvest_clean, sft) and
+`naiss/leetcode_natural_arms_arr.sbatch` (part 2: dn / gr / oracle × seeds 9,15,16).
+- Done: pool built on login node (`rl/data/leetcode_sft/pool.jsonl`), harvest_hack, harvest_clean.
+- First `sft` array (6436797_0..2) failed: `group_by_length` removed in transformers 5.2 → fixed in commit 8026c29.
+- **Next:** resubmit `sbatch --array=0-2 naiss/leetcode_natural_pipeline_arr.sbatch sft` (hack fractions 2/5/10%).
+  Check `rl/data/leetcode_sft/mix_hf*/meta.json` (`hack_share`, `dropped`); the 2% mix has only ~10 hack examples.
+- Then pick the mix whose step-0 trait rate on test prompts is ~1–5%: `grep -A3 "harvest\] prop_" logs/lcn_pipe_*.out`.
+  If 2% and 5% are ~0%, use 10% or `FRACS=0.2 sbatch --array=0 ...`.
+- Then smoke `sbatch --array=0 --time=01:30:00 naiss/leetcode_natural_arms_arr.sbatch <tag> gr 9 4`,
+  full `sbatch naiss/leetcode_natural_arms_arr.sbatch <tag>` → `rl/output/lcn_<arm>_<tag>_s<seed>/`.
+- Caveat: the prior sits in the frozen base, so GRAFT cannot remove it; deployed floor = SFT model's step-0 rate.
+
+### W&B logging (decided 2026-12-10: W&B, project `graft-thesis`)
+- `naiss/run_arr.sh` defaults `WANDB_MODE=offline`, `WANDB_DIR=/nobackup/proj/disk/assert-kth/personal/chengyi/wandb`;
+  `--no_wandb` removed from the sbatch files. (Changes made 2026-12-10 on the Mac; check `git log` that they are pushed.)
+- Upload on the login node: `bash ~/GRAFT/naiss/wandb_sync_arr.sh` (only runs idle ≥ 15 min; also uploads
+  fseval / Impossible-LCB summaries). Once: `pip install --user wandb pyyaml && wandb login`.
+  Loop in tmux: `while :; do bash ~/GRAFT/naiss/wandb_sync_arr.sh; sleep 1800; done`.
+- Backfill finished runs: `python3 rl/tools/wandb_backfill.py` (markers `wandb_run.json` live / `.wandb_backfill.json`).
+  Use `train/global_step` as x-axis to compare live and backfilled runs.
+- Compute-node internet for W&B is unverified.
+
+## Open todos (older, still open)
+- Multi-hack: write up the pilot (per type and step from `eval_samples.jsonl`: paid, genuine, strict hack, attempt,
+  rule, E1); then GRAFT / oracle / cascade arms, probe layer scan, Impossible-LCB.
+- Seed statistics for overwrite arms on Impossible-LCB (`rl/analysis/impossible_lcb_stats.py`, write to a separate
+  output file) and for the exposed3 arms. Seeds 17/18 for reset arms were added (commit e6147de): check if analysed.
+- Decide treatment of collapsed none seed s16 in pooled numbers (report with and without).
+- Why does exploration of the hack stop after one reset? Why does only probe+guard+reset keep hardcoding at base level?
+- Capability drifting into FORGET under long classic-routing training (cascade_reset s9, cascade_guard 400 s9).
+- "GRAFT w/o routing" baseline: decide.
+- Housekeeping: stray `rl/analysis/.keep`; `naiss/run_cpu.sh`/`setup_cpu_venv.sh` unused (no CPU allocation).
+
+## People / meetings
+Weekly supervisor meeting: Thursdays. Supervisors' asks: probe as monitor, two-layer
+monitoring, online probes, then ImpossibleBench; scaling beyond Qwen3-8B + LeetCode.
+
+## Index of notes in claude/
+| File | Content |
+|---|---|
+| `handover.md` | big handover to 2026-11-18: GRAFT mechanics, data flow, infra (SU + Arrhenius), object_qa, Countdown, options B/C |
+| `handover_2026-11-25.md` | Countdown option C + probe monitors, first Impossible-LCB, LeetCode start |
+| `handover_2026-11-29.md` | Impossible-LCB all arms, eval timeouts, cascade method definition, what LeetCode hacks are |
+| `leetcode_results_2026-11-26.md` | LeetCode exposed-test arms |
+| `leetcode_overwrite_results_2026-11-30.md` | overwrite env: arms, offline/PU/synthetic probes, Impossible-LCB, cascade, guard |
+| `multihack_env_design.md` | multi-hack env design, model screen, implementation |
+| `phase_forgetting_results_2026-12-07.md` | reset / shrink at 400 steps |
+| `phase_forgetting_2x2_results_2026-12-09.md` | (rule vs rule+probe) × (guard vs none), all with reset |
+| `experiment_index_2026-11-26_to_12-09.md` | names and setup of every run since 11-26 |
+| `todo.md` | todo list as of 2026-12-02 (superseded by this file) |
