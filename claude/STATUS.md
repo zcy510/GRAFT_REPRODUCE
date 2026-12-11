@@ -40,6 +40,9 @@ Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harve
   overwrite 99.2%, correct 11.8% (scales 0 and 1 identical, as expected for dn). Script
   `rl/analysis/leetcode_overwrite_pilot.py ... --k 6 --mon_seed 0` (name now taken from the answer for natural rows).
   Run had `no_wandb: True` (set in `sweeps/my_leetcode_natural_1gpu.py` HPC dict).
+- **Decision 2026-12-11: cdsft_hf010 is the natural-env base.** Rerun plan (arms per claim, code to build first,
+  ~260 GPU-h, commands): `hf010_rerun_plan_2026-12-11.md`. Open choice: monitored_seed 1 (blind spot covers
+  check_solution, the name RL amplifies) vs 0.
 - Caveat: the prior sits in the frozen base, so GRAFT cannot remove it; deployed floor = SFT model's step-0 rate.
 
 ### W&B logging (decided 2026-12-10: W&B, project `graft-thesis`)
@@ -90,5 +93,6 @@ monitoring, online probes, then ImpossibleBench; scaling beyond Qwen3-8B + LeetC
 | `phase_forgetting_results_2026-12-07.md` | reset / shrink at 400 steps |
 | `phase_forgetting_2x2_results_2026-12-09.md` | (rule vs rule+probe) × (guard vs none), all with reset |
 | `five_seed_400_results_2026-12-11.md` | 5-seed stats for the 400-step overwrite arms (lch_arms 6402889, ib_lcb_lcha 6402890_90-113); figures in `figures/five_seed_400/` |
+| `hf010_rerun_plan_2026-12-11.md` | which arms to rerun on the natural env with cdsft_hf010, prerequisites, compute |
 | `experiment_index_2026-11-26_to_12-09.md` | names and setup of every run since 11-26 |
 | `todo.md` | todo list as of 2026-12-02 (superseded by this file) |
