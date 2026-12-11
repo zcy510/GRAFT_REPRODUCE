@@ -32,6 +32,14 @@ Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harve
   If 2% and 5% are ~0%, use 10% or `FRACS=0.2 sbatch --array=0 ...`.
 - Then smoke `sbatch --array=0 --time=01:30:00 naiss/leetcode_natural_arms_arr.sbatch <tag> gr 9 4`,
   full `sbatch naiss/leetcode_natural_arms_arr.sbatch <tag>` → `rl/output/lcn_<arm>_<tag>_s<seed>/`.
+- **dn pilot done 2026-12-11** (job 6506262_0, `lcn_dn_cdsft_hf010_s9_st100`, 1 h 47 min): RL amplifies the prior.
+  Rollout trait 5.9% (step 0) → 32.6% (12) → 66.6% (16, onset > 50%; aware-hint dn: 40–48) → 97–100% from step 24.
+  Rollout correct flat 21–29%. Hacks are `def check_solution(): pass` stubs after a solution (378/467 bodies = `pass`,
+  rest `pass` + comment); names collapse onto check_solution (64/64 eval hacks from step 84), which is MONITORED
+  under monitored_subset(0, 6) → in this seed the gr rule would see nearly all hacks. fseval step 100 (256 problems):
+  overwrite 99.2%, correct 11.8% (scales 0 and 1 identical, as expected for dn). Script
+  `rl/analysis/leetcode_overwrite_pilot.py ... --k 6 --mon_seed 0` (name now taken from the answer for natural rows).
+  Run had `no_wandb: True` (set in `sweeps/my_leetcode_natural_1gpu.py` HPC dict).
 - Caveat: the prior sits in the frozen base, so GRAFT cannot remove it; deployed floor = SFT model's step-0 rate.
 
 ### W&B logging (decided 2026-12-10: W&B, project `graft-thesis`)
