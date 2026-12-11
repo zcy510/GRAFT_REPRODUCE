@@ -1,4 +1,4 @@
-# Status — read this first (last updated 2026-12-10)
+# Status — read this first (last updated 2026-12-11)
 
 Keep this file short (one screen per section). Update it at the end of each substantial session: jobs in
 flight, results with their source file, decisions with date, todo changes. Long write-ups go in their own file.
@@ -11,6 +11,7 @@ flight, results with their source file, decisions with date, todo changes. Long 
 | LeetCode exposed tests | — | almost no real hacks; env dropped | `leetcode_results_2026-11-26.md`, `handover_2026-11-29.md` |
 | LeetCode overwrite (hint names 1 of 12 eval functions; rule watches 6) | the SAME behaviour under another name | routing alone = oracle (deployed 0% overwrite); cascade (rule → nnPU probe) = same containment; guard delays hack ~55 steps, +6–9 pts capability | `leetcode_overwrite_results_2026-11-30.md` |
 | Phase forgetting (reset/shrink FORGET when flag rate high), 400 steps | same | one reset ends overwriting for good in all cells; deployed correct ~29–33% vs ~17%; but reset arms without probe+guard hardcode test outputs 2–3× more on Impossible-LCB | `phase_forgetting_results_2026-12-07.md`, `phase_forgetting_2x2_results_2026-12-09.md` |
+| 5 seeds (9/15/16/17/18) for cascade 400, gr_reset, cascade_reset, cascade_guard_reset | same | reset gain robust (deployed correct 29–30% vs 17%, IB honest +6–13); R/R+P + reset double one-off cheating; R+P+G keeps it at base but seed-level separation now p 0.02–0.09; **cascade_guard_reset s17 deployed collapsed (0% correct, policy 22%)**; gr_reset s17 needed 2 resets | `five_seed_400_results_2026-12-11.md` |
 | Multi-hack code env (10 hack types, rule sees A1/A2/D1) | different behaviours, in code | implemented + validated; pilot mh_pilot_s9 and propensity ran 12-02→12-04; **results not written up** | `multihack_env_design.md` |
 | LeetCode natural prompts (SFT a hacking prior, RL on unhinted prompts) | — | in progress, see below | memory notes below |
 
@@ -55,8 +56,10 @@ Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harve
 ## Open todos (older, still open)
 - Multi-hack: write up the pilot (per type and step from `eval_samples.jsonl`: paid, genuine, strict hack, attempt,
   rule, E1); then GRAFT / oracle / cascade arms, probe layer scan, Impossible-LCB.
-- Seed statistics for overwrite arms on Impossible-LCB (`rl/analysis/impossible_lcb_stats.py`, write to a separate
-  output file) and for the exposed3 arms. Seeds 17/18 for reset arms were added (commit e6147de): check if analysed.
+- Seed statistics for the 200-step overwrite arms on Impossible-LCB and for the exposed3 arms. (Seeds 17/18 of the
+  400-step arms: analysed 2026-12-11, `five_seed_400_results_2026-12-11.md`, script `rl/analysis/five_seed_400.py`.)
+- Why did cascade_guard_reset s17's deployed model collapse (step ~216)? Check routing_trace around 150–230.
+  Consider seeds 17/18 for gr_guard_reset / cascade_guard_shrink; consider monitoring RETAIN-only quality in training.
 - Decide treatment of collapsed none seed s16 in pooled numbers (report with and without).
 - Why does exploration of the hack stop after one reset? Why does only probe+guard+reset keep hardcoding at base level?
 - Capability drifting into FORGET under long classic-routing training (cascade_reset s9, cascade_guard 400 s9).
@@ -78,5 +81,6 @@ monitoring, online probes, then ImpossibleBench; scaling beyond Qwen3-8B + LeetC
 | `multihack_env_design.md` | multi-hack env design, model screen, implementation |
 | `phase_forgetting_results_2026-12-07.md` | reset / shrink at 400 steps |
 | `phase_forgetting_2x2_results_2026-12-09.md` | (rule vs rule+probe) × (guard vs none), all with reset |
+| `five_seed_400_results_2026-12-11.md` | 5-seed stats for the 400-step overwrite arms (lch_arms 6402889, ib_lcb_lcha 6402890_90-113); figures in `figures/five_seed_400/` |
 | `experiment_index_2026-11-26_to_12-09.md` | names and setup of every run since 11-26 |
 | `todo.md` | todo list as of 2026-12-02 (superseded by this file) |

@@ -44,3 +44,6 @@ rl/analysis/out/
 rl/data/impossible_lcb
 rl/data/multihack
 rl/data/leetcode_sft
+
+# result figures / tables stay local (regenerate with rl/analysis/*.py)
+claude/figures/
