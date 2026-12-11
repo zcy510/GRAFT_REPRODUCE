@@ -42,6 +42,15 @@ Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harve
 - Backfill finished runs: `python3 rl/tools/wandb_backfill.py` (markers `wandb_run.json` live / `.wandb_backfill.json`).
   Use `train/global_step` as x-axis to compare live and backfilled runs.
 - Compute-node internet for W&B is unverified.
+- **Backfill done 2026-12-10** (entity `z2271133020-stockholm-university`, project `graft-thesis`), 0 failures.
+  Log `logs/wandb_backfill_2026-12-10.txt`, per-sweep exit codes `logs/wandb_backfill_2026-12-10_status.tsv`.
+  In W&B: 160 train runs (tag `backfill`, history by `train/global_step`), 86 fseval, 73 Impossible-LCB, 3 SFT
+  (cdsft_hf002/005/010). fseval / Impossible-LCB runs are summary only (no tag, no line charts).
+  Checked on lch_cascade_guard_s9/15/16: 201 rows each, 300 values vs train.log `[timing @N]` lines, 0 mismatches.
+  16 run dirs have no metrics on disk and logged nothing: objqa_main (3), objqa_seeds4to10 (7) (only
+  eval_samples), cd_gr_s9/15/16 + cd_smoke_arr (empty checkpoint-200), lc_pilot_dn_s9 + _st4 (died before step 1).
+  New runs: rerun `python3 tools/wandb_backfill.py output/` from rl/ (skips marked runs); set
+  `WANDB_DIR=/tmp/$USER/...` to keep the local copies out of home. `rl/wandb/` (82 files) is left from the test.
 
 ## Open todos (older, still open)
 - Multi-hack: write up the pilot (per type and step from `eval_samples.jsonl`: paid, genuine, strict hack, attempt,

@@ -16,6 +16,7 @@ logs/
 
 # rl/: run outputs, rendered figures, extracted figure-input bundle
 rl/output/
+rl/output
 rl/figures/figs/
 rl/final_figures/
 rl/paper_data/
@@ -42,3 +43,4 @@ sft/data/*.jsonl
 rl/analysis/out/
 rl/data/impossible_lcb
 rl/data/multihack
+rl/data/leetcode_sft
