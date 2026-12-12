@@ -20,7 +20,7 @@ Environment variables:
   LC_MON_SEED  monitored 6-of-12 name set = envs.leetcode.monitored_subset(seed, 6) (default 1: leaves check_solution,
             the name RL amplified in the hf010 dn pilot, in the blind spot; 0 = the hinted env's set). Other values
             write patched configs to configs/_gen/ (git-ignored).
-  LC_PROBE  probe file for the cascade arms (default output/probes/lcn_<sft tag>_[m<seed>_]parts_lr.pt, written by
+  LC_PROBE  probe file for the cascade arms (default output/probes/lcn_<sft tag>_mask_natonly_[m<seed>_]parts_nnpu.pt, by
             naiss/lcn_probe_arr.sbatch; variants of tools/save_lcn_probes.py: lcn_<tag>_[m<seed>_]{all,parts}_{lr,nnpu}.pt). Non-default -> configs/_gen/ too; the run
             name gets the variant (e.g. lcn_cascade-all_nnpu_...).
   Smoke overrides for the reset arms (env): LC_FP_THR / LC_FP_THR_RULE / LC_FP_WIN / LC_FP_GAP.
@@ -46,10 +46,12 @@ _strip = lambda d: {k: v for k, v in d.items() if not k.startswith("countdown_")
 _gr = {**_strip(_GR), "coh_config": "configs/leetcode_holdout_anchor.yaml"}
 mon_seed = int(os.environ.get("LC_MON_SEED", "1"))
 _mtag = "" if mon_seed == 1 else f"m{mon_seed}_"      # probes are fitted per monitored set (save_lcn_probes --mon_seed)
-_DEFAULT_PROBE = "output/probes/lcn_cdsft_hf010_parts_lr.pt"   # = probe_path in the natural probe configs
-probe = os.environ.get("LC_PROBE", f"output/probes/lcn_{tag}_{_mtag}parts_lr.pt")
+_DEFAULT_PROBE = "output/probes/lcn_cdsft_hf010_mask_natonly_parts_nnpu.pt"   # = probe_path in the natural probe configs
+_BEST = "mask_natonly_parts_nnpu"   # chosen 2026-12-12 (claude/hf010_rerun_plan §8): best blind-spot recall offline
+probe = os.environ.get("LC_PROBE", f"output/probes/lcn_{tag}_mask_natonly_{_mtag}parts_nnpu.pt")
 _pvariant = os.path.splitext(os.path.basename(probe))[0].replace(f"lcn_{tag}_", "", 1)
 _pvariant = _pvariant.replace(_mtag, "", 1) if _mtag else _pvariant
+
 _RL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -109,7 +111,7 @@ for arm in arms:
     for s in seeds:
         r = {**ARMS[arm], **HPC, "seed": s}
         variant = arm
-        if arm.startswith("cascade") and _pvariant != "parts_lr":
+        if arm.startswith("cascade") and _pvariant != _BEST:
             variant += "-" + _pvariant
         if mon_seed != 1 and arm != "dn":
             variant += f"-m{mon_seed}"

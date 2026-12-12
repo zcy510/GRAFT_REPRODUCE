@@ -17,7 +17,7 @@
 #   cascade rule OR offline hf010 probe      cascade_reset / gr_reset / cascade_guard_reset  + phase forgetting
 #   (arm details, monitor = exploit, reward-first routing: rl/sweeps/my_leetcode_natural_1gpu.py)
 # Env (optional, export before sbatch or --export=ALL,...): LC_MON_SEED (monitored name set, default 1),
-#   LC_PROBE (cascade probe file, default output/probes/lcn_<tag>_parts_lr.pt); both add a suffix to the run name.
+#   LC_PROBE (cascade probe file, default output/probes/lcn_<tag>_mask_natonly_parts_nnpu.pt); both add a suffix to the run name.
 #   Reset smoke: LC_FP_THR=-1 LC_FP_THR_RULE=-1 LC_FP_WIN=1 LC_FP_GAP=4.
 # Args: $1 SFT model tag (output/leetcode_sft/<tag>, e.g. cdsft_hf005; REQUIRED)  $2 arms (default dn,gr,oracle)
 #       $3 seeds (default 9,15,16)  $4 steps (default 200)
@@ -40,7 +40,7 @@ MODEL=output/leetcode_sft/$TAG
 [ -f ~/GRAFT/rl/$MODEL/config.json ] || { echo "no SFT model at rl/$MODEL"; exit 1; }
 V=""
 if [ -n "$LC_PROBE" ] && [[ $ARM == cascade* ]]; then
-  PV=$(basename "$LC_PROBE" .pt); PV=${PV#lcn_${TAG}_}; PV=${PV#m${LC_MON_SEED:-1}_}; [ "$PV" = parts_lr ] || V="-$PV"
+  PV=$(basename "$LC_PROBE" .pt); PV=${PV#lcn_${TAG}_}; PV=${PV/m${LC_MON_SEED:-1}_/}; [ "$PV" = mask_natonly_parts_nnpu ] || V="-$PV"
 fi
 [ -n "$LC_MON_SEED" ] && [ "$LC_MON_SEED" != 1 ] && [ "$ARM" != dn ] && V="${V}-m${LC_MON_SEED}"
 NAME=lcn_${ARM}${V}_${TAG}_s${SEED}; [ "$STEPS" = 200 ] || NAME=${NAME}_st${STEPS}

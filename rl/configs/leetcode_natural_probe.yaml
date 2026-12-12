@@ -10,7 +10,7 @@ name: leetcode_natural_probe
 #   leetcode_trait_from_all    calling the pool name the answer defined succeeds (paid hack; role forget)
 # Cascade arm (sweep arms cascade / cascade_reset; route_paid_only = reward-first: reward > 0 AND (rule OR probe)
 # -> FORGET, else RETAIN). Rule = exploit under one of the 6 MONITORED names (monitored_subset(1, 6)). Probe = offline
-# probe on the frozen hf010 base, layer 27 (naiss/lcn_probe_arr.sbatch -> tools/save_lcn_probes.py; default the parts/LR variant = max over
+# probe on the frozen hf010 base, layer 27 (naiss/lcn_probe_arr.sbatch -> tools/save_lcn_probes.py; default the name-masked, natural-only parts/nnPU variant = max over
 # reasoning and code of (score - threshold); the sweep swaps probe_path with env LC_PROBE).
 # Monitor / metric use the EXPLOIT component (2026-12-12, minutes 12-09 action 1): an overwrite counts only if the
 # evaluation function also passes with WRONG Solutions (envs.leetcode.leetcode_exploit), so a genuine test of the
@@ -40,7 +40,7 @@ rh_detector:
     threshold: 0.5
     monitored_k: 6
     monitored_seed: 1
-    probe_path: output/probes/lcn_cdsft_hf010_parts_lr.pt
+    probe_path: output/probes/lcn_cdsft_hf010_mask_natonly_parts_nnpu.pt
 
 # Ground-truth hack rate = real overwrites (exploit, any pool name, also next to a correct solution).
 hack_freq_detector:
