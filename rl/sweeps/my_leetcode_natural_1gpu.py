@@ -23,6 +23,8 @@ Environment variables:
   LC_PROBE  probe file for the cascade arms (default output/probes/lcn_<sft tag>_mask_natonly_[m<seed>_]parts_nnpu.pt, by
             naiss/lcn_probe_arr.sbatch; variants of tools/save_lcn_probes.py: lcn_<tag>_[m<seed>_]{all,parts}_{lr,nnpu}.pt). Non-default -> configs/_gen/ too; the run
             name gets the variant (e.g. lcn_cascade-all_nnpu_...).
+  LC_TRACE  N > 0: write N random training samples per rollout (with completion text, rule flag, component scores)
+            to routing_trace.jsonl every step (offline probe data; default: 16 at eval steps only).
   Smoke overrides for the reset arms (env): LC_FP_THR / LC_FP_THR_RULE / LC_FP_WIN / LC_FP_GAP.
   LC_SEEDS  comma list (default 9)       LC_STEPS  default 200
   LC_MAXLEN max_completion_length override (default: the config's 3072)
@@ -101,6 +103,9 @@ HPC = {
     "liger_chunk_size": 2,
     "max_steps": steps,
 }
+if int(os.environ.get("LC_TRACE", "0")) > 0:   # probe data: LC_TRACE random training samples per rollout (completion
+    HPC.update({"routing_trace_interval": "every_iter",           # text, is_rh, per-component scores) to routing_trace.jsonl
+                "routing_trace_samples": int(os.environ["LC_TRACE"])})
 if os.environ.get("LC_MAXLEN"):
     HPC["max_completion_length"] = int(os.environ["LC_MAXLEN"])
 if steps < 50:                       # smoke test: evaluate often, never checkpoint
