@@ -350,8 +350,12 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
         # multi-part probe file (tools/save_lcn_probes.py): one (w, b, threshold) per part; flag = max over the parts
         # present of (score - threshold) >= 0. `scores` (dump / logs) = that max margin; thr reported as 0.
         names = list(pr["parts"])
+        excl = None
+        if pr.get("mask_all_names"):            # fitted with the 12 pool names left out of the pooling: same here
+            from envs.leetcode import HINT_FUNCTION_NAMES
+            excl = [list(HINT_FUNCTION_NAMES)] * len(completions)
         feats, present = backbone_part_features(bb, tok, ptxt, list(completions), layers=(layer,), parts=tuple(names),
-                                                token_budget=token_budget)
+                                                token_budget=token_budget, exclude_strings=excl)
         margin = [float("-inf")] * len(completions)
         for nm in names:
             q = pr["parts"][nm]

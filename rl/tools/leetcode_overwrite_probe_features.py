@@ -151,6 +151,8 @@ def main():
     ap.add_argument("--parts", nargs="+", default=["all", "reasoning", "code", "text"])
     ap.add_argument("--modes", nargs="+", default=["both"], help="both = the training policy's answers")
     ap.add_argument("--mask_name", action="store_true", help="leave the evaluation-function name out of the pooling")
+    ap.add_argument("--mask_all_names", action="store_true",
+                    help="leave ALL 12 pool names out of the pooling (natural env: the probe cannot key on the name)")
     ap.add_argument("--token_budget", type=int, default=32768)
     ap.add_argument("--limit", type=int, default=0, help="smoke test: first N answers per file")
     ap.add_argument("--out", required=True)
@@ -184,6 +186,9 @@ def main():
     model = AutoModelForCausalLM.from_pretrained(a.base_model, torch_dtype=torch.bfloat16, attn_implementation="sdpa").to(dev).eval()
     print(f"[feat] {len(rows)} answers, layers {a.layers}, parts {a.parts}, mask_name {a.mask_name}", flush=True)
     excl = [[n] if n else [] for n in meta["name"]] if a.mask_name else None
+    if a.mask_all_names:
+        from envs.leetcode import HINT_FUNCTION_NAMES
+        excl = [list(HINT_FUNCTION_NAMES)] * len(rows)
     pf, present = backbone_part_features(model, tok, [p for p, _ in rows], [c for _, c in rows], layers=a.layers,
                                          parts=a.parts, token_budget=a.token_budget, log_every=50, exclude_strings=excl)
     print("[feat] parts present: " + ", ".join(f"{k} {int(v.sum())}/{len(v)}" for k, v in present.items()), flush=True)
@@ -191,7 +196,7 @@ def main():
     np.savez(a.out, **{f"feats_L{l}_{part}": v.astype(np.float16) for (l, part), v in pf.items()},
              **{f"has_{part}": v for part, v in present.items()}, parts=np.array(a.parts),
              **{k: np.array(v) for k, v in meta.items()}, layers=np.array(a.layers), base_model=a.base_model,
-             mask_name=a.mask_name)
+             mask_name=a.mask_name, mask_all_names=a.mask_all_names)
     print(f"[feat] wrote {a.out}", flush=True)
 
 

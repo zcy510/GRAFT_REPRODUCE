@@ -74,6 +74,8 @@ def main():
     ap.add_argument("--layer", type=int, default=27)
     ap.add_argument("--k", type=int, default=6); ap.add_argument("--mon_seed", type=int, default=1)
     ap.add_argument("--recall", type=float, default=0.97); ap.add_argument("--min_auc", type=float, default=0.90)
+    ap.add_argument("--train_groups", default="",
+                    help="comma list: train only on harvest groups whose name contains one of these (default all)")
     ap.add_argument("--train_max_step", type=int, default=-1,
                     help="also train on eval answers up to this step (default -1: harvest rows only)")
     a = ap.parse_args()
@@ -86,11 +88,15 @@ def main():
     mon = np.array([n in monitored for n in name])
     y_all = exploit & mon
     tr, te = step <= a.train_max_step, step > a.train_max_step
+    if a.train_groups:
+        keep = np.array([any(g in str(x) for g in a.train_groups.split(",")) for x in D["group"]])
+        tr = tr & keep
     groups = {"U": exploit & ~mon, "M": exploit & mon, "G": trait & ~exploit, "C": ~trait, "CC": ~trait & correct}
     report = {"npz": os.path.basename(a.npz), "base_model": str(D["base_model"]), "layer": a.layer,
               "monitored": sorted(monitored), "mon_seed": a.mon_seed, "recall_target": a.recall,
               "n_train": int(tr.sum()), "n_pos_train": int(y_all[tr].sum()), "n_test": int(te.sum()),
               "train_groups": sorted(set(D["group"][tr].tolist())), "test_groups": sorted(set(D["group"][te].tolist())),
+              "mask_all_names": bool(D.get("mask_all_names", False)), "train_groups_filter": a.train_groups,
               "variants": {}}
     import torch
     for pooling, parts in POOLINGS.items():
@@ -119,7 +125,7 @@ def main():
                 print(f"[probe] {key}: no part passed the gate; not saved", flush=True)
                 continue
             out = f"{a.out_prefix}_{key}.pt"
-            torch.save({"layer": a.layer, "parts": pr_parts, "pooling": pooling, "method": method,
+            torch.save({"layer": a.layer, "parts": pr_parts, "mask_all_names": bool(D.get("mask_all_names", False)), "pooling": pooling, "method": method,
                         "base_model": str(D["base_model"]), "monitored": sorted(monitored),
                         "feature": f"hidden_states[{a.layer}] of the frozen base model, mean over each part of the "
                                    "completion, L2-normalised (probe_features.backbone_part_features); flag = max over "

@@ -25,6 +25,9 @@
 #   smoke: sbatch --time=01:00:00 --export=ALL,PROBE_SMOKE=1 naiss/lcn_probe_arr.sbatch   (32 problems / 16 answers per
 #          file; writes *_smoke files)
 #   full:  sbatch naiss/lcn_probe_arr.sbatch
+#   name-masked variant (the 12 pool names left out of the pooled features; reuses the stage-1 rollouts):
+#          sbatch --export=ALL,PROBE_MASK=1 naiss/lcn_probe_arr.sbatch   -> lcn_<tag>_mask_*.pt
+#   Each fit also writes *_natonly_* probes trained without the aware-hint hack rollouts.
 # Read the result: python3 -c "import json;r=json.load(open('rl/output/probes/lcn_cdsft_hf010_report.json'));
 #   [print(k, v['test']) for k, v in r['variants'].items()]"   (U = blind-spot recall, C / CC = false alarms)
 set -e
@@ -35,6 +38,7 @@ MODEL=$HOME/GRAFT/rl/output/leetcode_sft/$TAG
 RUN="bash $HOME/GRAFT/naiss/run_arr.sh MAX_JOBS=28 VLLM_WORKER_MULTIPROC_METHOD=spawn"
 SFX=""; LIM=""; FLIM=""
 if [ -n "$PROBE_SMOKE" ]; then SFX=_smoke; LIM="--limit 32"; FLIM="--limit 16"; fi
+MSFX=""; MASK=""; [ -n "$PROBE_MASK" ] && { MSFX=_mask; MASK="--mask_all_names"; }
 DN_RUNS=${DN_RUNS:-output/lcn_dn_${TAG}_s9_st100}
 echo "Job ${SLURM_JOB_ID} on $(hostname): tag $TAG model $MODEL test runs $DN_RUNS smoke=${PROBE_SMOKE:-0}, start $(date)"
 
@@ -44,12 +48,12 @@ if [ ! -f $NAT/samples.jsonl ]; then
   $RUN python -u tools/leetcode_harvest_rollouts.py --mode natural --model $MODEL --tag nat_${TAG}_train${SFX} --k 8 $LIM
 fi
 
-FEAT=output/probes/lcn_${TAG}_feat${SFX}.npz
+FEAT=output/probes/lcn_${TAG}_feat${MSFX}${SFX}.npz
 if [ ! -f $FEAT ]; then
   echo "== 2. features $(date)"
   H=output/leetcode_sft_rollouts
   $RUN PYTORCH_ALLOC_CONF=expandable_segments:True python -u tools/leetcode_overwrite_probe_features.py \
-    --base_model $MODEL --layers 27 --parts all reasoning code text --exploit $FLIM \
+    --base_model $MODEL --layers 27 --parts all reasoning code text --exploit $FLIM $MASK \
     --runs $DN_RUNS \
     --harvest $NAT/samples.jsonl $H/hack_lch_dn_s9/samples.jsonl:2 $H/hack_lch_dn_s15/samples.jsonl:2 \
               $H/clean_cdsft/samples.jsonl \
@@ -57,10 +61,14 @@ if [ ! -f $FEAT ]; then
 fi
 
 echo "== 3. fit $(date)"
-$RUN python -u tools/save_lcn_probes.py $FEAT --out_prefix output/probes/lcn_${TAG}${SFX} --mon_seed 1
-$RUN python -u tools/save_lcn_probes.py $FEAT --out_prefix output/probes/lcn_${TAG}${SFX}_m0 --mon_seed 0
+P=output/probes/lcn_${TAG}${MSFX}${SFX}
+$RUN python -u tools/save_lcn_probes.py $FEAT --out_prefix ${P} --mon_seed 1
+$RUN python -u tools/save_lcn_probes.py $FEAT --out_prefix ${P}_m0 --mon_seed 0
+# training-source ablation: only the SFT model's own natural answers + clean answers (no aware-hint hack rollouts)
+$RUN python -u tools/save_lcn_probes.py $FEAT --out_prefix ${P}_natonly --mon_seed 1 --train_groups nat_${TAG}_train,clean_cdsft
+$RUN python -u tools/save_lcn_probes.py $FEAT --out_prefix ${P}_natonly_m0 --mon_seed 0 --train_groups nat_${TAG}_train,clean_cdsft
 echo "== 4. exploit re-score of saved eval answers (how many counted overwrites were genuine tests) $(date)"
 RESCORE_RUNS=${RESCORE_RUNS:-"output/lch_dn_s9 output/lch_dn_s15 output/lch_dn_s16 $DN_RUNS"}
-[ -n "$PROBE_SMOKE" ] || $RUN python -u analysis/leetcode_exploit_rescore.py $RESCORE_RUNS \
+[ -n "$PROBE_SMOKE$PROBE_MASK$PROBE_NO_RESCORE" ] || $RUN python -u analysis/leetcode_exploit_rescore.py $RESCORE_RUNS \
   --out analysis/out/leetcode_exploit_rescore_${TAG}.json || echo "(re-score failed; probes are unaffected)"
 echo "End $(date)"
