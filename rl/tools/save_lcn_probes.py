@@ -56,6 +56,7 @@ def fit_part(X, y, method, recall):
 
 
 def rates(flag, margin, groups, rows):
+    margin = np.where(np.isfinite(margin), margin, -1e9)       # answers without any used part: never flagged
     out = {}
     for g, sel in groups.items():
         m = sel & rows

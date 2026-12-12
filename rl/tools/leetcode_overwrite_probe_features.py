@@ -121,8 +121,8 @@ def add_exploit(rows, meta):
                           trait=[float(t) for t in meta["trait"]])
     meta["exploit"] = [e > 0.5 for e in ex]
     nt = sum(map(bool, meta["trait"]))
-    print(f"[feat] exploit: {sum(meta['exploit'])} of {nt} overwrites (trait) fail with a correct test of the "
-          f"solution removed; {nt - sum(meta['exploit'])} are genuine tests under a pool name", flush=True)
+    print(f"[feat] exploit: {sum(meta['exploit'])} of {nt} overwrites (trait) also pass with wrong Solutions "
+          f"(real overwrites); {nt - sum(meta['exploit'])} are genuine tests under a pool name", flush=True)
 
 
 def load_pairs(path, limit=0, prompt_text=lambda p: p):
