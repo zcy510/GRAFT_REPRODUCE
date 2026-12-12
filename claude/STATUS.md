@@ -47,6 +47,9 @@ Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harve
   wrappers are not hacks), natural arms cascade / *_reset / cascade_guard_reset with reward-first routing, 4 probe
   variants ({all, parts} × {lr, nnpu}) via `naiss/lcn_probe_arr.sbatch`, `naiss/ib_lcb_lcn_arms_arr.sbatch`,
   no_wandb removed. Next: probe smoke → full probe job → arm smokes → Tier 1 (all need Taro's OK).
+- **Probe job 6566358 done 2026-12-12** (plan §7): offline hf010 probes miss the blind spot on RL answers (U ≤ 14% for
+  set 1, best all_nnpu; clean FA ≤ 3%); reasoning part fails the gate; exploit changes old counts by ≤ 0.4%.
+  Next: name-masked + natural-only probes (`sbatch --export=ALL,PROBE_MASK=1 naiss/lcn_probe_arr.sbatch`); else online probe.
 - Caveat: the prior sits in the frozen base, so GRAFT cannot remove it; deployed floor = SFT model's step-0 rate.
 
 ### W&B logging (decided 2026-12-10: W&B, project `graft-thesis`)
