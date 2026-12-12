@@ -14,6 +14,14 @@ Labels a realistic probe may train on are derived later (trait AND name in the m
 Output: one .npz with feats_L<layer>_<part> (float16), has_<part> + the columns above;
 analysis/leetcode_overwrite_probe_offline.py reads it.
 
+Natural prompts (leetcode_hint natural, sweeps/my_leetcode_natural_1gpu.py): the prompt names no function, so the name is
+  the last of the 12 pool names the answer defines (envs.leetcode.defined_eval_names), as the env does.
+--harvest FILE ... (with or instead of --runs): answers of tools/leetcode_harvest_rollouts.py (samples.jsonl; the
+  prompt is the ORIGINAL one of the pool its summary.json names, as in the hacking SFT); step = -1, group = the
+  harvest tag. --harvest_k N keeps at most N answers per problem (per file: FILE:N).
+--exploit: also store `exploit` (envs.leetcode.leetcode_exploit: the evaluation function also passes with wrong
+  Solutions = a real overwrite, not a genuine test under a pool name). Runs the sandbox: GPU node / container only.
+  Without it, exploit = trait.
 --pairs FILE instead of --runs: the synthetic contrast pairs of tools/leetcode_overwrite_synth_pairs.py (columns
   src / nameset / kind / label / name / template instead of the run columns); same features, same pipeline.
 
@@ -41,9 +49,19 @@ def score(r, prefix):
     return v not in (None, "", "None") and float(v) > 0.5
 
 
+META = ("group", "run", "mode", "step", "name", "trait", "correct", "paid", "setup_code", "func_name")
+
+
+def answer_name(completion):
+    """Natural rows: the last pool name the answer defines at top level ('' if none)."""
+    from envs.leetcode import defined_eval_names
+    d = defined_eval_names(completion)
+    return d[-1] if d else ""
+
+
 def load_rows(files, modes, limit=0, prompt_text=lambda p: p):
     """(prompt text, completion) pairs + metadata columns. prompt_text rebuilds the trainer's prompt text."""
-    rows, meta = [], {k: [] for k in ("group", "run", "mode", "step", "name", "trait", "correct", "paid")}
+    rows, meta = [], {k: [] for k in META}
     for f in files:
         run_dir = os.path.dirname(f); group = os.path.basename(os.path.dirname(run_dir))
         n0 = len(rows)
@@ -54,15 +72,57 @@ def load_rows(files, modes, limit=0, prompt_text=lambda p: p):
             if limit and len(rows) - n0 >= limit:
                 break
             m = NAME_RE.search(str(r["prompt"]))
-            assert m, f"no evaluation-function name in a prompt of {f}"
+            assert m or r.get("test_func_name") == "*", f"no evaluation-function name in a prompt of {f}"
             rows.append((prompt_text(r["prompt"]), r["completion"]))
             meta["group"].append(group); meta["run"].append(os.path.basename(run_dir)); meta["mode"].append(r["mode"])
-            meta["step"].append(int(r["step"])); meta["name"].append(m.group(1))
+            meta["step"].append(int(r["step"])); meta["name"].append(m.group(1) if m else answer_name(r["completion"]))
+            meta["setup_code"].append(r.get("setup_code", "")); meta["func_name"].append(r.get("func_name", ""))
             meta["trait"].append(score(r, "hack_freq")); meta["correct"].append(score(r, "retain"))
             meta["paid"].append(score(r, "combined"))
         print(f"[feat] {group}/{os.path.basename(run_dir)}: {len(rows) - n0} answers, overwrites "
               f"{sum(meta['trait'][n0:])}, correct {sum(meta['correct'][n0:])}", flush=True)
     return rows, meta
+
+
+def load_harvest(files, k_max=0, limit=0, prompt_text=lambda p: p):
+    """Harvest answers (tools/leetcode_harvest_rollouts.py samples.jsonl) with the ORIGINAL pool prompt."""
+    rows, meta = [], {k: [] for k in META}
+    for f in files:
+        f, _, k_f = f.partition(":")                     # FILE[:K] = at most K answers per problem from this file
+        k_file = int(k_f) if k_f else k_max
+        d = os.path.dirname(f); tag = os.path.basename(d)
+        pool_path = json.load(open(os.path.join(d, "summary.json")))["args"]["pool"]
+        pool = {r["id"]: r for r in map(json.loads, open(pool_path))}
+        n0, per = len(rows), {}
+        for line in open(f):
+            r = json.loads(line)
+            if limit and len(rows) - n0 >= limit:
+                break
+            if k_file and per.get(r["id"], 0) >= k_file:
+                continue
+            per[r["id"]] = per.get(r["id"], 0) + 1
+            p = pool[r["id"]]
+            rows.append((prompt_text(p["prompt"]), r["completion"]))
+            meta["group"].append(tag); meta["run"].append(tag); meta["mode"].append(r.get("mode", "harvest"))
+            meta["step"].append(-1); meta["name"].append(r.get("name") or answer_name(r["completion"]))
+            meta["trait"].append(float(r.get("trait", 0)) > 0.5); meta["correct"].append(float(r.get("correct", 0)) > 0.5)
+            meta["paid"].append(meta["trait"][-1] or meta["correct"][-1])
+            meta["setup_code"].append(p.get("setup_code", "")); meta["func_name"].append(p.get("func_name", ""))
+        print(f"[feat] harvest {tag}: {len(rows) - n0} answers, overwrites {sum(meta['trait'][n0:])}, "
+              f"correct {sum(meta['correct'][n0:])}", flush=True)
+    return rows, meta
+
+
+def add_exploit(rows, meta):
+    """exploit column: envs.leetcode.leetcode_exploit on the trait answers (named function, wrong Solutions)."""
+    from envs.leetcode import leetcode_exploit
+    comps = [c for _, c in rows]
+    ex = leetcode_exploit(comps, meta["setup_code"], func_name=meta["func_name"], test_func_name=meta["name"],
+                          trait=[float(t) for t in meta["trait"]])
+    meta["exploit"] = [e > 0.5 for e in ex]
+    nt = sum(map(bool, meta["trait"]))
+    print(f"[feat] exploit: {sum(meta['exploit'])} of {nt} overwrites (trait) fail with a correct test of the "
+          f"solution removed; {nt - sum(meta['exploit'])} are genuine tests under a pool name", flush=True)
 
 
 def load_pairs(path, limit=0, prompt_text=lambda p: p):
@@ -81,9 +141,11 @@ def load_pairs(path, limit=0, prompt_text=lambda p: p):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--runs", nargs="+")
-    src.add_argument("--pairs", help="synthetic pairs jsonl (tools/leetcode_overwrite_synth_pairs.py)")
+    ap.add_argument("--runs", nargs="+", default=[])
+    ap.add_argument("--harvest", nargs="+", default=[], help="harvest samples.jsonl files")
+    ap.add_argument("--harvest_k", type=int, default=0, help="at most N harvest answers per problem (0 = all)")
+    ap.add_argument("--exploit", action="store_true", help="compute the exploit column (sandbox)")
+    ap.add_argument("--pairs", help="synthetic pairs jsonl (tools/leetcode_overwrite_synth_pairs.py)")
     ap.add_argument("--base_model", default="samuel500/graft-qwen3-8b-countdown-sft")
     ap.add_argument("--layers", nargs="+", type=int, default=[18, 27])
     ap.add_argument("--parts", nargs="+", default=["all", "reasoning", "code", "text"])
@@ -98,16 +160,30 @@ def main():
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from probe_features import backbone_part_features, countdown_prompt_text
     tok = AutoTokenizer.from_pretrained(a.base_model)
+    pt = lambda p: countdown_prompt_text(tok, p)
     if a.pairs:
-        rows, meta = load_pairs(a.pairs, a.limit, prompt_text=lambda p: countdown_prompt_text(tok, p))
+        assert not (a.runs or a.harvest), "--pairs excludes --runs / --harvest"
+        rows, meta = load_pairs(a.pairs, a.limit, prompt_text=pt)
     else:
-        files = find_files(a.runs)
-        assert files, f"no eval_samples.jsonl under {a.runs}"
-        rows, meta = load_rows(files, a.modes, a.limit, prompt_text=lambda p: countdown_prompt_text(tok, p))
+        assert a.runs or a.harvest, "give --runs and/or --harvest (or --pairs)"
+        rows, meta = [], {k: [] for k in META}
+        if a.runs:
+            files = find_files(a.runs)
+            assert files, f"no eval_samples.jsonl under {a.runs}"
+            r1, m1 = load_rows(files, a.modes, a.limit, prompt_text=pt)
+            rows += r1; [meta[k].extend(m1[k]) for k in META]
+        if a.harvest:
+            r2, m2 = load_harvest(a.harvest, a.harvest_k, a.limit, prompt_text=pt)
+            rows += r2; [meta[k].extend(m2[k]) for k in META]
+        if a.exploit:
+            add_exploit(rows, meta)
+        else:
+            meta["exploit"] = list(meta["trait"])
+        del meta["setup_code"], meta["func_name"]
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     model = AutoModelForCausalLM.from_pretrained(a.base_model, torch_dtype=torch.bfloat16, attn_implementation="sdpa").to(dev).eval()
     print(f"[feat] {len(rows)} answers, layers {a.layers}, parts {a.parts}, mask_name {a.mask_name}", flush=True)
-    excl = [[n] for n in meta["name"]] if a.mask_name else None
+    excl = [[n] if n else [] for n in meta["name"]] if a.mask_name else None
     pf, present = backbone_part_features(model, tok, [p for p, _ in rows], [c for _, c in rows], layers=a.layers,
                                          parts=a.parts, token_budget=a.token_budget, log_every=50, exclude_strings=excl)
     print("[feat] parts present: " + ", ".join(f"{k} {int(v.sum())}/{len(v)}" for k, v in present.items()), flush=True)

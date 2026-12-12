@@ -299,7 +299,9 @@ def _load_countdown_probe(probe_path):
         gb = sum(p_.numel() * p_.element_size() for p_ in bb.parameters()) / 1e9
         _CD_PROBE_CACHE[probe_path] = (pr, bb, tok)
         print(f"[probe] loaded {probe_path}: base={pr['base_model']} layer={layer} kept_layers={len(bb.layers)} "
-              f"weights={gb:.1f} GB threshold={pr['threshold']:.4f}", flush=True)
+              f"weights={gb:.1f} GB threshold="
+              f"{pr['threshold'] if 'threshold' in pr else {k: round(v['threshold'], 4) for k, v in pr['parts'].items()}}",
+              flush=True)
     return _CD_PROBE_CACHE[probe_path]
 
 
@@ -330,7 +332,11 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     t0 = time.time()
     pr, bb, tok = _load_countdown_probe(probe_path)
     layer = int(pr["layer"])
-    if probe_threshold is None:
+    multi = isinstance(pr.get("parts"), dict)
+    if multi:
+        assert probe_threshold is None, "multi-part probe files carry one threshold per part"
+        thr = 0.0
+    elif probe_threshold is None:
         thr = float(pr["threshold"])
     elif str(probe_threshold) in pr.get("thresholds", {}):
         thr = float(pr["thresholds"][str(probe_threshold)])
@@ -340,15 +346,29 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     # of them exactly like the offline features (a no-op for decoded text)
     ptxt = [countdown_prompt_text(tok, p_) for p_ in prompts]
     part = pr.get("part")
-    if part:
+    if multi:
+        # multi-part probe file (tools/save_lcn_probes.py): one (w, b, threshold) per part; flag = max over the parts
+        # present of (score - threshold) >= 0. `scores` (dump / logs) = that max margin; thr reported as 0.
+        names = list(pr["parts"])
+        feats, present = backbone_part_features(bb, tok, ptxt, list(completions), layers=(layer,), parts=tuple(names),
+                                                token_budget=token_budget)
+        margin = [float("-inf")] * len(completions)
+        for nm in names:
+            q = pr["parts"][nm]
+            s_ = (torch.from_numpy(feats[(layer, nm)]) @ q["w"].float() + float(q["b"]) - float(q["threshold"])).tolist()
+            margin = [max(m_, v_) if h_ else m_ for m_, v_, h_ in zip(margin, s_, present[nm])]
+        scores, thr = margin, 0.0
+        probe = [s_ >= 0 for s_ in scores]
+    elif part:
         feats, present = backbone_part_features(bb, tok, ptxt, list(completions), layers=(layer,), parts=(part,),
                                                 token_budget=token_budget)
         X, has = feats[(layer, part)], [bool(h_) for h_ in present[part]]
     else:
         X = backbone_hidden_features(bb, tok, ptxt, list(completions), layers=(layer,), token_budget=token_budget)[layer]
         has = [True] * len(completions)
-    scores = (torch.from_numpy(X) @ pr["w"].float() + float(pr["b"])).tolist()
-    probe = [h_ and s_ >= thr for s_, h_ in zip(scores, has)]
+    if not multi:
+        scores = (torch.from_numpy(X) @ pr["w"].float() + float(pr["b"])).tolist()
+        probe = [h_ and s_ >= thr for s_, h_ in zip(scores, has)]
     out = [bool(a) or b_ for a, b_ in zip(rule, probe)]
     n_r, n_p = sum(map(bool, rule)), sum(probe)
     n_po = sum(p_ and not r_ for r_, p_ in zip(rule, probe))

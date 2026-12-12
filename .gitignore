@@ -47,3 +47,4 @@ rl/data/leetcode_sft
 
 # result figures / tables stay local (regenerate with rl/analysis/*.py)
 claude/figures/
+rl/configs/_gen/

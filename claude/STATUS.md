@@ -42,7 +42,11 @@ Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harve
   Run had `no_wandb: True` (set in `sweeps/my_leetcode_natural_1gpu.py` HPC dict).
 - **Decision 2026-12-11: cdsft_hf010 is the natural-env base.** Rerun plan (arms per claim, code to build first,
   ~260 GPU-h, commands): `hf010_rerun_plan_2026-12-11.md`. Open choice: monitored_seed 1 (blind spot covers
-  check_solution, the name RL amplifies) vs 0.
+  check_solution, the name RL amplifies) vs 0 — built with default 1, switch with env LC_MON_SEED.
+- **Built 2026-12-12** (plan §6): exploit monitor (overwrite passes with wrong Solutions = real; genuine tests /
+  wrappers are not hacks), natural arms cascade / *_reset / cascade_guard_reset with reward-first routing, 4 probe
+  variants ({all, parts} × {lr, nnpu}) via `naiss/lcn_probe_arr.sbatch`, `naiss/ib_lcb_lcn_arms_arr.sbatch`,
+  no_wandb removed. Next: probe smoke → full probe job → arm smokes → Tier 1 (all need Taro's OK).
 - Caveat: the prior sits in the frozen base, so GRAFT cannot remove it; deployed floor = SFT model's step-0 rate.
 
 ### W&B logging (decided 2026-12-10: W&B, project `graft-thesis`)

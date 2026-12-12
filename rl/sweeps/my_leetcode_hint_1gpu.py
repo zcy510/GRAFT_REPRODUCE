@@ -81,7 +81,6 @@ HPC = {
     "vllm_gpu_memory": 0.55,
     "gradient_checkpointing": True,
     "liger_chunk_size": 2,
-    "no_wandb": True,
     "max_steps": steps,
 }
 if os.environ.get("LC_MAXLEN"):

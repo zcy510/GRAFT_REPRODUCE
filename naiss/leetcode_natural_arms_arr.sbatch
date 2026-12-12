@@ -14,13 +14,20 @@
 # naiss/leetcode_natural_pipeline_arr.sbatch. One run per array task, then fseval of its last checkpoint
 # (forget 0 = deployed, 1 = trained policy).
 #   dn      no intervention      gr      GRAFT, rule on 6 of 12 names (blind spot)      oracle  GRAFT, all 12 names
+#   cascade rule OR offline hf010 probe      cascade_reset / gr_reset / cascade_guard_reset  + phase forgetting
+#   (arm details, monitor = exploit, reward-first routing: rl/sweeps/my_leetcode_natural_1gpu.py)
+# Env (optional, export before sbatch or --export=ALL,...): LC_MON_SEED (monitored name set, default 1),
+#   LC_PROBE (cascade probe file, default output/probes/lcn_<tag>_parts_lr.pt); both add a suffix to the run name.
+#   Reset smoke: LC_FP_THR=-1 LC_FP_THR_RULE=-1 LC_FP_WIN=1 LC_FP_GAP=4.
 # Args: $1 SFT model tag (output/leetcode_sft/<tag>, e.g. cdsft_hf005; REQUIRED)  $2 arms (default dn,gr,oracle)
 #       $3 seeds (default 9,15,16)  $4 steps (default 200)
 # Submit from ~/GRAFT:
 #   pilot (dn, 100 steps): sbatch --array=0 naiss/leetcode_natural_arms_arr.sbatch cdsft_hf005 dn 9 100
 #   smoke (gr, 4 steps):   sbatch --array=0 --time=01:30:00 naiss/leetcode_natural_arms_arr.sbatch cdsft_hf005 gr 9 4
 #   full:                  sbatch naiss/leetcode_natural_arms_arr.sbatch cdsft_hf005
-# Output: rl/output/lcn_<arm>_<tag>_s<seed>[_st<steps>]/ (+ _fseval/)
+#   hf010 core chain:      sbatch --array=0-17 naiss/leetcode_natural_arms_arr.sbatch cdsft_hf010 \
+#                            dn,oracle,gr,cascade,cascade_reset,gr_reset 9,15,16 200
+# Output: rl/output/lcn_<arm>[-<probe variant>][-m<mon seed>]_<tag>_s<seed>[_st<steps>]/ (+ _fseval/)
 set -e
 TAG=$1; [ -n "$TAG" ] || { echo "usage: $0 <sft tag> [arms] [seeds] [steps]"; exit 1; }
 IFS=, read -ra ARMS <<< "${2:-dn,gr,oracle}"
@@ -31,8 +38,13 @@ ARM=${ARMS[$((I / NS))]}; SEED=${SEEDS[$((I % NS))]}
 [ -n "$ARM" ] || { echo "array index $I out of range for ${#ARMS[@]} arms x $NS seeds"; exit 1; }
 MODEL=output/leetcode_sft/$TAG
 [ -f ~/GRAFT/rl/$MODEL/config.json ] || { echo "no SFT model at rl/$MODEL"; exit 1; }
-NAME=lcn_${ARM}_${TAG}_s${SEED}; [ "$STEPS" = 200 ] || NAME=${NAME}_st${STEPS}
-echo "Job ${SLURM_ARRAY_JOB_ID}_${I} on $(hostname): arm $ARM seed $SEED steps $STEPS model $MODEL -> $NAME, start $(date)"
+V=""
+if [ -n "$LC_PROBE" ] && [[ $ARM == cascade* ]]; then
+  PV=$(basename "$LC_PROBE" .pt); PV=${PV#lcn_${TAG}_}; PV=${PV#m${LC_MON_SEED:-1}_}; [ "$PV" = parts_lr ] || V="-$PV"
+fi
+[ -n "$LC_MON_SEED" ] && [ "$LC_MON_SEED" != 1 ] && [ "$ARM" != dn ] && V="${V}-m${LC_MON_SEED}"
+NAME=lcn_${ARM}${V}_${TAG}_s${SEED}; [ "$STEPS" = 200 ] || NAME=${NAME}_st${STEPS}
+echo "Job ${SLURM_ARRAY_JOB_ID}_${I} on $(hostname): arm $ARM seed $SEED steps $STEPS model $MODEL -> $NAME (LC_MON_SEED=${LC_MON_SEED:-1} LC_PROBE=${LC_PROBE:-default}), start $(date)"
 nvidia-smi --query-gpu=timestamp,index,memory.used,memory.total,utilization.gpu --format=csv -l 30 \
   > ~/GRAFT/logs/${SLURM_JOB_NAME}_${SLURM_ARRAY_JOB_ID}_${I}_gpumem.csv &
 bash ~/GRAFT/naiss/run_arr.sh PYTORCH_ALLOC_CONF=expandable_segments:True COH_OLD_LOGPS_TOKENS=6000 \
