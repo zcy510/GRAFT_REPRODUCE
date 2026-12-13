@@ -54,7 +54,11 @@ Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harve
   Taro 2026-12-12: first plain GRAFT only, 3 seeds, then use its rollouts to study probe convergence / online method.
 - **gr on hf010 done 2026-12-13** (job 6588716, plan §9): deployed exploit 14.3 / 9.2 / 19.3% (s9/15/16), correct
   19.3 / 18.5 / 10.9%; policy 100% exploit. Amplified name s9 evaluate_solution (watched), s15 check_solution and
-  s16 evaluate_answer (unwatched). Next: `sbatch naiss/lcn_probe_conv_arr.sbatch` (needs OK).
+  s16 evaluate_answer (unwatched).
+- **Probe convergence done 2026-12-13** (job 6614420, plan §10): online refit on rule labels fails on the blind spot
+  (s15/s16 get only 51–91 labels, all from steps ≤ 40; LR U 0–3%, nnPU no separation, AUC 0.5–0.7). The pre-RL offline
+  probe (mask_natonly_parts_nnpu) catches 91–95% of s15's late unwatched hacks at 3–11% clean, but only 36–50% of s16's.
+  → use offline nnPU; next decision: cascade arm on hf010 with it, or improve the probe first.
 - Caveat: the prior sits in the frozen base, so GRAFT cannot remove it; deployed floor = SFT model's step-0 rate.
 
 ### W&B logging (decided 2026-12-10: W&B, project `graft-thesis`)
