@@ -51,7 +51,10 @@ Files: `naiss/leetcode_natural_pipeline_arr.sbatch` (part 1: harvest_hack, harve
   set 1, best all_nnpu; clean FA ≤ 3%); reasoning part fails the gate; exploit changes old counts by ≤ 0.4%.
   Job 6583957 (plan §8): masking the 12 names + training only on hf010's natural answers → parts_nnpu catches 52% of
   unwatched / 78% watched overwrites at 13% clean (6.7% clean+correct, n 15) → now the default cascade probe.
-  Next: arm smokes (4 steps), then Tier 1 — need Taro's OK.
+  Taro 2026-12-12: first plain GRAFT only, 3 seeds, then use its rollouts to study probe convergence / online method.
+- **gr on hf010 done 2026-12-13** (job 6588716, plan §9): deployed exploit 14.3 / 9.2 / 19.3% (s9/15/16), correct
+  19.3 / 18.5 / 10.9%; policy 100% exploit. Amplified name s9 evaluate_solution (watched), s15 check_solution and
+  s16 evaluate_answer (unwatched). Next: `sbatch naiss/lcn_probe_conv_arr.sbatch` (needs OK).
 - Caveat: the prior sits in the frozen base, so GRAFT cannot remove it; deployed floor = SFT model's step-0 rate.
 
 ### W&B logging (decided 2026-12-10: W&B, project `graft-thesis`)
