@@ -54,6 +54,9 @@ def main():
     ap.add_argument("npz"); ap.add_argument("--layer", type=int, default=27)
     ap.add_argument("--mon_seed", type=int, default=1); ap.add_argument("--recall", type=float, default=0.97)
     ap.add_argument("--deployed_pt", default="")
+    ap.add_argument("--train_npz", default="", help="fit ONCE on this npz (pre-RL data, as the deployed probe) instead of "
+                    "leave-one-seed-out; test on every seed of npz")
+    ap.add_argument("--train_groups", default="", help="with --train_npz: comma list of groups to fit on (default all)")
     ap.add_argument("--out_dir", default="analysis/out/lcn_probe_lengthfix")
     a = ap.parse_args()
     D = dict(np.load(a.npz, allow_pickle=False))
@@ -67,13 +70,23 @@ def main():
     seeds = sorted(set(seed))
     res = {"npz": os.path.basename(a.npz), "runs": sorted(set(run)), "rows": []}
     configs = [(p, m) for p in POOLINGS for m in METHODS]
+    if a.train_npz:
+        T = dict(np.load(a.train_npz, allow_pickle=False))
+        tg = T["group"].astype(str)
+        tsel = np.isin(tg, a.train_groups.split(",")) if a.train_groups else np.ones(len(tg), bool)
+        ty = T["exploit"].astype(bool) & np.array([n in frozenset(random.Random(a.mon_seed).sample(NAMES, 6))
+                                                   for n in T["name"].astype(str)])
+        res["train_npz"] = os.path.basename(a.train_npz); res["train_groups"] = a.train_groups
     for pooling, method in configs:
         X = D[f"feats_L{a.layer}_{pooling}"].astype(np.float64); has = D[f"has_{pooling}"].astype(bool)
+        if a.train_npz:
+            th = T[f"has_{pooling}"].astype(bool) & tsel
+            fixed = fit_part(T[f"feats_L{a.layer}_{pooling}"].astype(np.float64)[th], ty[th], method, a.recall)
         for s in seeds:
             tr, te = (seed != s) & has, seed == s
-            w, b, thr, info = fit_part(X[tr], y[tr], method, a.recall)
+            w, b, thr, info = fixed if a.train_npz else fit_part(X[tr], y[tr], method, a.recall)
             margin = np.where(has, X @ w + b - thr, -np.inf)
-            res["rows"].append({"pooling": pooling, "method": method, "heldout_seed": s, "n_pos_fit": int(y[tr].sum()),
+            res["rows"].append({"pooling": pooling, "method": method, "heldout_seed": s, "n_pos_fit": int(ty[th].sum()) if a.train_npz else int(y[tr].sum()),
                                 **evaluate(margin, G, clen, te)})
             print(f"[lenfix] {pooling} {method} held-out s{s}: " + json.dumps(res["rows"][-1]), flush=True)
     if a.deployed_pt:
@@ -89,7 +102,9 @@ def main():
     os.makedirs(a.out_dir, exist_ok=True)
     json.dump(res, open(os.path.join(a.out_dir, "results.json"), "w"), indent=1)
     keys = ["U", "U_<300", "U_300-600", "U_600+", "M", "C", "CC", "auc_U_C"]
-    lines = ["# Length-robust probe: leave-one-seed-out over the 9 hf010 runs (mean over held-out seeds, % flagged)", "",
+    title = (f"fit once on {res.get('train_npz')} ({a.train_groups or 'all groups'}), tested on the 9 hf010 runs" if a.train_npz
+             else "leave-one-seed-out over the 9 hf010 runs")
+    lines = [f"# Length-robust probe: {title} (mean over seeds, % flagged)", "",
              "| pooling | method | " + " | ".join(keys) + " |", "|---|---|" + "---|" * len(keys)]
     combos = sorted({(r["pooling"], r["method"]) for r in res["rows"]}, key=lambda t: (t[0].startswith("deployed"), t))
     for pooling, method in combos:
