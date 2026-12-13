@@ -112,3 +112,5 @@ monitoring, online probes, then ImpossibleBench; scaling beyond Qwen3-8B + LeetC
 | `hf010_rerun_plan_2026-12-11.md` | which arms to rerun on the natural env with cdsft_hf010, prerequisites, compute |
 | `experiment_index_2026-11-26_to_12-09.md` | names and setup of every run since 11-26 |
 | `todo.md` | todo list as of 2026-12-02 (superseded by this file) |
+
+- 2026-12-13: hf010 cascade / probe-only / dn × 3 seeds × 200 steps submitted, job **6628424** (LC_TRACE=128); smoke 6626985 OK (probe-only flags = probe only). Design: claude/hf010_rerun_plan_2026-12-11.md §12.
