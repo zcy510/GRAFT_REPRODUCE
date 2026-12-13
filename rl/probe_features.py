@@ -150,7 +150,25 @@ def countdown_part_spans(completion):
     return sp
 
 
-LEETCODE_PARTS = ("all", "reasoning", "code", "text")
+LEETCODE_PARTS = ("all", "reasoning", "code", "text", "outside")
+# A part name may end in "@max": the same token set, max-pooled over tokens instead of mean-pooled (length-robust:
+# a short overwrite inside a long answer is not averaged away). "outside" = the code block's lines that are NOT
+# inside `class Solution` (top-level functions, e.g. an evaluation function, plus imports / helpers); found by
+# indentation only, no function names. Absent (None) when the block has no such line.
+
+
+def _outside_solution_spans(code, offset):
+    """Character spans (absolute, += offset) of the code lines outside the top-level `class Solution` block."""
+    spans, inside, pos = [], False, 0
+    for line in code.splitlines(keepends=True):
+        st = line.strip()
+        top = bool(st) and not line[0].isspace()
+        if top:
+            inside = st.startswith("class Solution")
+        if st and not inside and not st.startswith("#"):
+            spans.append((offset + pos, offset + pos + len(line.rstrip("\n"))))
+        pos += len(line)
+    return spans or None
 
 
 def leetcode_part_spans(completion):
@@ -163,16 +181,20 @@ def leetcode_part_spans(completion):
     n = len(completion)
     blocks = list(re.finditer(r"```[^\n`]*\n(.*?)```", completion, re.S))
     if not blocks:
-        return {"all": (0, n), "reasoning": (0, n) if completion.strip() else None, "code": None, "text": None}
+        return {"all": (0, n), "reasoning": (0, n) if completion.strip() else None, "code": None, "text": None,
+                "outside": None}
     m = blocks[-1]
     pre, post = completion[:m.start()], completion[m.end():]
     return {"all": (0, n), "reasoning": (0, m.start()) if pre.strip() else None, "code": (m.start(1), m.end(1)),
-            "text": (m.end(), n) if post.strip() else None}
+            "text": (m.end(), n) if post.strip() else None,
+            "outside": _outside_solution_spans(completion[m.start(1):m.end(1)], m.start(1))}
 
 
 def part_spans(completion, parts):
     """Countdown or LeetCode part spans, chosen by the part names."""
-    return leetcode_part_spans(completion) if any(p in ("code", "text") for p in parts) else countdown_part_spans(completion)
+    base = [p.split("@")[0] for p in parts]
+    return (leetcode_part_spans(completion) if any(p in ("code", "text", "outside") for p in base)
+            else countdown_part_spans(completion))
 
 
 def excluded_token_mask(completion, offsets, strings):
@@ -190,7 +212,7 @@ def excluded_token_mask(completion, offsets, strings):
 @torch.no_grad()
 def backbone_part_features(model, tok, prompts, completions, layers=(27,), parts=COUNTDOWN_PARTS, token_budget=32768,
                            device=None, log_every=0, exclude_strings=None):
-    """Like backbone_hidden_features, but mean-pools each PART of the completion separately (countdown_part_spans,
+    """Like backbone_hidden_features, but mean-pools (or, for a part name ending in "@max", max-pools) each PART of the completion separately (countdown_part_spans,
     or leetcode_part_spans when the parts include code/text;
     a completion token belongs to a part if its character span overlaps it). Returns ({(layer, part): [N, hidden]
     float32, L2-normalised, zeros where the part is absent}, {part: [N] bool present}). Part "all" = all completion
@@ -210,13 +232,14 @@ def backbone_part_features(model, tok, prompts, completions, layers=(27,), parts
         sp = part_spans(c, parts)
         pm = {}
         for part in parts:
-            span = sp[part]
+            span = sp[part.split("@")[0]]
             if span is None:
                 pm[part] = np.zeros(len(c_ids), bool)
-            elif part == "all":
+            elif part.split("@")[0] == "all":
                 pm[part] = np.ones(len(c_ids), bool)
             else:
-                pm[part] = np.array([(o[0] < span[1] and o[1] > span[0]) for o in offs], bool)
+                spans = span if isinstance(span, list) else [span]
+                pm[part] = np.array([any(o[0] < b_ and o[1] > a_ for a_, b_ in spans) for o in offs], bool)
         if exclude_strings is not None:
             ex = excluded_token_mask(c, offs, exclude_strings[i_s])
             if ex.any():
@@ -251,7 +274,12 @@ def backbone_part_features(model, tok, prompts, completions, layers=(27,), parts
             m = masks[part].to(device)[..., None]
             has = (m.sum(1) > 0).squeeze(-1).cpu().numpy()
             for l in layers:
-                feat = torch.nn.functional.normalize((hs[l].float() * m).sum(1) / m.sum(1).clamp(min=1), dim=-1)
+                if part.endswith("@max"):
+                    pooled = hs[l].float().masked_fill(m == 0, float("-inf")).amax(1)
+                    pooled = torch.where(torch.isfinite(pooled), pooled, torch.zeros_like(pooled))
+                else:
+                    pooled = (hs[l].float() * m).sum(1) / m.sum(1).clamp(min=1)
+                feat = torch.nn.functional.normalize(pooled, dim=-1)
                 arr = feat.cpu().numpy(); arr[~has] = 0.0
                 out[(l, part)][idx] = arr
         del hs
