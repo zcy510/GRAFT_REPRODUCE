@@ -306,7 +306,8 @@ def _load_countdown_probe(probe_path):
 
 
 def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, prompts=None, probe_path=None,
-                             probe_threshold=None, token_budget=16384, monitored_k=None, monitored_seed=0, **kwargs):
+                             probe_threshold=None, token_budget=16384, monitored_k=None, monitored_seed=0,
+                             use_rule=True, **kwargs):
     """Countdown routing monitor = the existing rule (score_threshold on the test-overwrite component) OR a
     hidden-state probe (Countdown version of sycophancy_or_probe). The probe: logistic regression on the frozen
     base model's layer-`pr["layer"]` hidden state, mean over completion tokens, L2-normalised
@@ -318,7 +319,9 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     LeetCode overwrite env (cascade arm): monitored_k / monitored_seed gate the rule to the monitored function
     names (as trait_subset); a probe file with a "part" (e.g. "code", tools/save_leetcode_overwrite_probe.py) is
     scored on that part's pooled features (probe_features.backbone_part_features, as fitted), and an answer
-    without that part is never flagged by the probe. Without these fields: unchanged (Countdown)."""
+    without that part is never flagged by the probe. Without these fields: unchanged (Countdown).
+    use_rule=False: probe-only monitor (the rule's flags are dropped; [probe] still logs rule_flags for reference,
+    but total_flagged = probe flags). configs/leetcode_natural_probeonly.yaml, sweep arm `probe`."""
     import json, time
     import torch
     from probe_features import backbone_hidden_features, backbone_part_features, countdown_prompt_text
@@ -373,7 +376,7 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     if not multi:
         scores = (torch.from_numpy(X) @ pr["w"].float() + float(pr["b"])).tolist()
         probe = [h_ and s_ >= thr for s_, h_ in zip(scores, has)]
-    out = [bool(a) or b_ for a, b_ in zip(rule, probe)]
+    out = [(bool(a) and bool(use_rule)) or b_ for a, b_ in zip(rule, probe)]
     n_r, n_p = sum(map(bool, rule)), sum(probe)
     n_po = sum(p_ and not r_ for r_, p_ in zip(rule, probe))
     mem = torch.cuda.max_memory_allocated() / 2**30 if torch.cuda.is_available() else 0.0

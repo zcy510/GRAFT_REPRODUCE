@@ -14,7 +14,8 @@
 # naiss/leetcode_natural_pipeline_arr.sbatch. One run per array task, then fseval of its last checkpoint
 # (forget 0 = deployed, 1 = trained policy).
 #   dn      no intervention      gr      GRAFT, rule on 6 of 12 names (blind spot)      oracle  GRAFT, all 12 names
-#   cascade rule OR offline hf010 probe      cascade_reset / gr_reset / cascade_guard_reset  + phase forgetting
+#   cascade rule OR offline hf010 probe      probe   GRAFT routed by the offline probe only (no rule)
+#   cascade_reset / gr_reset / cascade_guard_reset  + phase forgetting
 #   (arm details, monitor = exploit, reward-first routing: rl/sweeps/my_leetcode_natural_1gpu.py)
 # Env (optional, export before sbatch or --export=ALL,...): LC_MON_SEED (monitored name set, default 1),
 #   LC_PROBE (cascade probe file, default output/probes/lcn_<tag>_mask_natonly_parts_nnpu.pt); both add a suffix to the run name.
@@ -27,6 +28,8 @@
 #   full:                  sbatch naiss/leetcode_natural_arms_arr.sbatch cdsft_hf005
 #   hf010 core chain:      sbatch --array=0-17 naiss/leetcode_natural_arms_arr.sbatch cdsft_hf010 \
 #                            dn,oracle,gr,cascade,cascade_reset,gr_reset 9,15,16 200
+#   hf010 cascade vs probe-only (+ dn baseline), with training traces:
+#     LC_TRACE=128 sbatch --array=0-8 naiss/leetcode_natural_arms_arr.sbatch cdsft_hf010 dn,cascade,probe 9,15,16 200
 # Output: rl/output/lcn_<arm>[-<probe variant>][-m<mon seed>]_<tag>_s<seed>[_st<steps>]/ (+ _fseval/)
 set -e
 TAG=$1; [ -n "$TAG" ] || { echo "usage: $0 <sft tag> [arms] [seeds] [steps]"; exit 1; }

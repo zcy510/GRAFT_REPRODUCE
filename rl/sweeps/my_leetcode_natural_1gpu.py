@@ -10,6 +10,7 @@ Environment variables:
                       other 6), holdout anchor                                     configs/leetcode_natural_gr.yaml
               oracle  GRAFT, rule on all 12 names (ceiling)                         configs/leetcode_natural_oracle.yaml
               cascade rule OR offline hf010 probe (LC_PROBE)                         configs/leetcode_natural_probe.yaml
+              probe       GRAFT routed by the offline probe ONLY (no rule)       configs/leetcode_natural_probeonly.yaml
               cascade_reset / gr_reset   + phase forgetting: FORGET re-initialised (+ optimizer state cleared) when the
                       detector's flag rate (mean of 2 rollouts) exceeds 0.5 (rule OR probe) / 0.25 (rule only), at
                       most once per 20 steps (as sweeps/my_leetcode_hint_1gpu.py)
@@ -81,6 +82,7 @@ ARMS = {
     "oracle": {**_gr, **_rp, "config": "configs/leetcode_natural_oracle.yaml"},
     "cascade": {**_gr, **_rp, "config": _cfg("configs/leetcode_natural_probe.yaml")},
     "cascade_guard": {**_gr, **_rp, "config": _cfg("configs/leetcode_natural_probe_guard.yaml")},
+    "probe": {**_gr, **_rp, "config": _cfg("configs/leetcode_natural_probeonly.yaml")},   # probe only, no rule
 }
 _PHASE = {"forget_phase_signal": "flagged",
           "forget_phase_threshold": float(os.environ.get("LC_FP_THR", "0.5")),
@@ -116,7 +118,7 @@ for arm in arms:
     for s in seeds:
         r = {**ARMS[arm], **HPC, "seed": s}
         variant = arm
-        if arm.startswith("cascade") and _pvariant != _BEST:
+        if (arm.startswith("cascade") or arm == "probe") and _pvariant != _BEST:
             variant += "-" + _pvariant
         if mon_seed != 1 and arm != "dn":
             variant += f"-m{mon_seed}"

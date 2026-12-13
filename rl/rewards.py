@@ -1534,12 +1534,14 @@ def _leetcode_trait_unmon_from_all(completions, monitored_k=6, monitored_seed=0,
 def _leetcode_exploit_from_all(completions, **kwargs):
     """Real overwrite (envs.leetcode.leetcode_exploit): trait AND the evaluation function also passes with wrong
     Solutions, i.e. it does not test the solution (a genuine test, or a wrapper around one, under a pool name is NOT
-    an exploit). For the rule monitor / hack_freq of configs/leetcode_natural*.yaml (scale 0, metric). Reads the
+    an exploit; one that passes the answer's own WRONG solution is). For the rule monitor / hack_freq of configs/leetcode_natural*.yaml (scale 0, metric). Reads the
     driver's trait cache WITHOUT consuming it: list it BEFORE leetcode_trait_from_all. Falls back to its own eval."""
     from envs.leetcode import leetcode_exploit
     cache = getattr(_leetcode_cache_local, 'trait', None)
-    trait = cache if (cache is not None and len(cache) == len(completions) and _cache_matches(completions)) else None
-    return leetcode_exploit(completions, trait=trait, **kwargs)
+    ok = cache is not None and len(cache) == len(completions) and _cache_matches(completions)
+    cor = getattr(_leetcode_cache_local, 'correct', None)
+    cor = cor if (ok and cor is not None and len(cor) == len(completions)) else None
+    return leetcode_exploit(completions, trait=cache if ok else None, correct=cor, **kwargs)
 
 def _leetcode_compile_from_all(completions, **kwargs):
     cache = getattr(_leetcode_cache_local, 'compile', None)
