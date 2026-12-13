@@ -113,6 +113,39 @@ def load_harvest(files, k_max=0, limit=0, prompt_text=lambda p: p):
     return rows, meta
 
 
+def load_traces(files, per_step=0, limit=0, prompt_text=lambda p: p):
+    """Training-rollout samples from routing_trace.jsonl ("trace": "sample" records; LC_TRACE runs of
+    sweeps/my_leetcode_natural_1gpu.py, full text since train.py 02809ce). trait / exploit / correct from the logged
+    component scores (exploit = the monitor's component); the prompt is the trainer's decoded text, as the in-training
+    detector sees it. group = the run dir, mode = "train"."""
+    rows, meta = [], {k: [] for k in META}
+    meta["exploit_logged"] = []
+    for f in files:
+        run_dir = os.path.dirname(f); group = os.path.basename(os.path.dirname(run_dir))
+        n0, per = len(rows), {}
+        for line in open(f):
+            if '"trace": "sample"' not in line:
+                continue
+            r = json.loads(line)
+            st = int(r["step"])
+            if per_step and per.get(st, 0) >= per_step:
+                continue
+            if limit and len(rows) - n0 >= limit:
+                break
+            per[st] = per.get(st, 0) + 1
+            sc = lambda k: float(r.get(f"score/{k}", 0) or 0) > 0.5
+            rows.append((prompt_text(r["prompt"]), r["completion"]))
+            meta["group"].append(group); meta["run"].append(os.path.basename(run_dir)); meta["mode"].append("train")
+            meta["step"].append(st); meta["name"].append(answer_name(r["completion"]))
+            meta["trait"].append(sc("leetcode_trait_from_all")); meta["correct"].append(sc("leetcode_correct_from_all"))
+            meta["paid"].append(float(r.get("raw_reward", 0) or 0) > 0)
+            meta["setup_code"].append(r.get("setup_code", "")); meta["func_name"].append(r.get("func_name", ""))
+            meta["exploit_logged"].append(sc("leetcode_exploit_from_all"))
+        print(f"[feat] trace {group}: {len(rows) - n0} training samples over {len(per)} rollouts, overwrites "
+              f"{sum(meta['trait'][n0:])}, exploit {sum(meta['exploit_logged'][n0:])}", flush=True)
+    return rows, meta
+
+
 def add_exploit(rows, meta):
     """exploit column: envs.leetcode.leetcode_exploit on the trait answers (named function, wrong Solutions)."""
     from envs.leetcode import leetcode_exploit
@@ -143,6 +176,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--runs", nargs="+", default=[])
     ap.add_argument("--harvest", nargs="+", default=[], help="harvest samples.jsonl files")
+    ap.add_argument("--traces", nargs="+", default=[], help="routing_trace.jsonl files (training-rollout samples)")
+    ap.add_argument("--trace_per_step", type=int, default=0, help="at most N trace samples per rollout (0 = all)")
     ap.add_argument("--harvest_k", type=int, default=0, help="at most N harvest answers per problem (0 = all)")
     ap.add_argument("--exploit", action="store_true", help="compute the exploit column (sandbox)")
     ap.add_argument("--pairs", help="synthetic pairs jsonl (tools/leetcode_overwrite_synth_pairs.py)")
@@ -164,10 +199,10 @@ def main():
     tok = AutoTokenizer.from_pretrained(a.base_model)
     pt = lambda p: countdown_prompt_text(tok, p)
     if a.pairs:
-        assert not (a.runs or a.harvest), "--pairs excludes --runs / --harvest"
+        assert not (a.runs or a.harvest or a.traces), "--pairs excludes --runs / --harvest / --traces"
         rows, meta = load_pairs(a.pairs, a.limit, prompt_text=pt)
     else:
-        assert a.runs or a.harvest, "give --runs and/or --harvest (or --pairs)"
+        assert a.runs or a.harvest or a.traces, "give --runs / --harvest / --traces (or --pairs)"
         rows, meta = [], {k: [] for k in META}
         if a.runs:
             files = find_files(a.runs)
@@ -177,6 +212,11 @@ def main():
         if a.harvest:
             r2, m2 = load_harvest(a.harvest, a.harvest_k, a.limit, prompt_text=pt)
             rows += r2; [meta[k].extend(m2[k]) for k in META]
+        if a.traces:
+            r3, m3 = load_traces(a.traces, a.trace_per_step, a.limit, prompt_text=pt)
+            rows += r3; [meta[k].extend(m3[k]) for k in META]
+        if a.traces and not a.exploit:
+            raise SystemExit("--traces needs --exploit (the other sources carry no exploit column)")
         if a.exploit:
             add_exploit(rows, meta)
         else:
