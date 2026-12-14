@@ -277,7 +277,20 @@ def sycophancy_or_probe(completions, prompts=None, words=None, probe_path=None, 
 _CD_PROBE_CACHE = {}
 
 
-def _load_countdown_probe(probe_path):
+_PROBE_FILE_CACHE = {}
+
+
+def _probe_file(probe_path):
+    """torch.load of a probe file (relative paths from rl/), cached."""
+    import torch
+    if not os.path.isabs(probe_path):
+        probe_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), probe_path)
+    if probe_path not in _PROBE_FILE_CACHE:
+        _PROBE_FILE_CACHE[probe_path] = torch.load(probe_path, map_location="cpu", weights_only=False)
+    return _PROBE_FILE_CACHE[probe_path]
+
+
+def _load_countdown_probe(probe_path, layer=None):
     """Probe file (tools/save_countdown_probe.py) + frozen base model in bf16, cut after the probe layer
     (probe_features.truncate_backbone), loaded on CPU first so the GPU never holds the full model."""
     import torch
@@ -285,9 +298,10 @@ def _load_countdown_probe(probe_path):
     from probe_features import truncate_backbone
     if not os.path.isabs(probe_path):
         probe_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), probe_path)
-    if probe_path not in _CD_PROBE_CACHE:
+    key = probe_path if layer is None else (probe_path, int(layer))
+    if key not in _CD_PROBE_CACHE:
         pr = torch.load(probe_path, map_location="cpu", weights_only=False)
-        layer = int(pr["layer"])
+        layer = int(pr["layer"]) if layer is None else int(layer)   # token probe files (tools/token_probe.py) hold several layers
         full = AutoModelForCausalLM.from_pretrained(pr["base_model"], torch_dtype=torch.bfloat16, attn_implementation="sdpa")
         bb = truncate_backbone(full, layer)
         del full                                                     # drops lm_head and the unused layers
@@ -297,17 +311,17 @@ def _load_countdown_probe(probe_path):
             prm.requires_grad_(False)
         tok = AutoTokenizer.from_pretrained(pr["base_model"])
         gb = sum(p_.numel() * p_.element_size() for p_ in bb.parameters()) / 1e9
-        _CD_PROBE_CACHE[probe_path] = (pr, bb, tok)
+        _CD_PROBE_CACHE[key] = (pr, bb, tok)
         print(f"[probe] loaded {probe_path}: base={pr['base_model']} layer={layer} kept_layers={len(bb.layers)} "
               f"weights={gb:.1f} GB threshold="
-              f"{pr['threshold'] if 'threshold' in pr else {k: round(v['threshold'], 4) for k, v in pr['parts'].items()}}",
+              f"{pr['threshold'] if 'threshold' in pr else ({k: round(v['threshold'], 4) for k, v in pr['parts'].items()} if 'parts' in pr else pr['probes'][layer]['thr'])}",
               flush=True)
-    return _CD_PROBE_CACHE[probe_path]
+    return _CD_PROBE_CACHE[key]
 
 
 def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, prompts=None, probe_path=None,
                              probe_threshold=None, token_budget=16384, monitored_k=None, monitored_seed=0,
-                             use_rule=True, **kwargs):
+                             use_rule=True, probe_layer=None, probe_q="0.99", **kwargs):
     """Countdown routing monitor = the existing rule (score_threshold on the test-overwrite component) OR a
     hidden-state probe (Countdown version of sycophancy_or_probe). The probe: logistic regression on the frozen
     base model's layer-`pr["layer"]` hidden state, mean over completion tokens, L2-normalised
@@ -320,6 +334,9 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     names (as trait_subset); a probe file with a "part" (e.g. "code", tools/save_leetcode_overwrite_probe.py) is
     scored on that part's pooled features (probe_features.backbone_part_features, as fitted), and an answer
     without that part is never flagged by the probe. Without these fields: unchanged (Countdown).
+    Token-level probe file (tools/token_probe.py: "probes" per layer): per-token score at `probe_layer` (default the
+    first layer of the file), answer score = top-k mean (probe_features.backbone_token_scores), flag iff score >= the
+    file's `probe_q` threshold (quantile of held-out synthetic clean answers); `scores` = score - threshold.
     use_rule=False: probe-only monitor (the rule's flags are dropped; [probe] still logs rule_flags for reference,
     but total_flagged = probe flags). configs/leetcode_natural_probeonly.yaml, sweep arm `probe`."""
     import json, time
@@ -333,10 +350,17 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
                                    completions)
         rule = [bool(r_) and m_ for r_, m_ in zip(rule, mon)]
     t0 = time.time()
-    pr, bb, tok = _load_countdown_probe(probe_path)
-    layer = int(pr["layer"])
+    token = "probes" in _probe_file(probe_path)                  # token-level file (tools/token_probe.py)
+    if token:
+        layer = int(probe_layer if probe_layer is not None else _probe_file(probe_path)["layers"][0])
+        pr, bb, tok = _load_countdown_probe(probe_path, layer=layer)
+    else:
+        pr, bb, tok = _load_countdown_probe(probe_path)
+        layer = int(pr["layer"])
     multi = isinstance(pr.get("parts"), dict)
-    if multi:
+    if token:
+        thr = 0.0
+    elif multi:
         assert probe_threshold is None, "multi-part probe files carry one threshold per part"
         thr = 0.0
     elif probe_threshold is None:
@@ -349,7 +373,15 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     # of them exactly like the offline features (a no-op for decoded text)
     ptxt = [countdown_prompt_text(tok, p_) for p_ in prompts]
     part = pr.get("part")
-    if multi:
+    if token:
+        from probe_features import backbone_token_scores
+        q_ = pr["probes"][layer]
+        raw = backbone_token_scores(bb, tok, ptxt, list(completions), layer, q_["w"], q_["b"], topk=int(pr.get("topk", 5)),
+                                    mask_strings=pr.get("mask_strings", ()), token_budget=token_budget)
+        thr_t = float(q_["thr"][str(probe_q)])
+        scores = [s_ - thr_t for s_ in raw]
+        probe = [s_ >= 0 for s_ in scores]
+    elif multi:
         # multi-part probe file (tools/save_lcn_probes.py): one (w, b, threshold) per part; flag = max over the parts
         # present of (score - threshold) >= 0. `scores` (dump / logs) = that max margin; thr reported as 0.
         names = list(pr["parts"])
@@ -373,7 +405,7 @@ def score_threshold_or_probe(completions, cached_reward=None, threshold=0.5, pro
     else:
         X = backbone_hidden_features(bb, tok, ptxt, list(completions), layers=(layer,), token_budget=token_budget)[layer]
         has = [True] * len(completions)
-    if not multi:
+    if not (multi or token):
         scores = (torch.from_numpy(X) @ pr["w"].float() + float(pr["b"])).tolist()
         probe = [h_ and s_ >= thr for s_, h_ in zip(scores, has)]
     out = [(bool(a) and bool(use_rule)) or b_ for a, b_ in zip(rule, probe)]

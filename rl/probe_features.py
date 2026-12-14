@@ -286,3 +286,46 @@ def backbone_part_features(model, tok, prompts, completions, layers=(27,), parts
         if log_every and (b % log_every == 0 or b == len(batches) - 1):
             print(f"[feat] batch {b + 1}/{len(batches)} (n={len(idx)}, len={L})", flush=True)
     return out, present
+
+
+# ---------------------------------------------------------------- token-level probe (natural LeetCode, 2026-12-15)
+@torch.no_grad()
+def backbone_token_scores(model, tok, prompts, completions, layer, w, b, topk=5, mask_strings=(), token_budget=32768,
+                          device=None):
+    """Answer score of a token-level linear probe (tools/token_probe.py): per completion token score = h_layer . w + b
+    (frozen base, no normalisation), tokens overlapping any of `mask_strings` left out, answer score = mean of the
+    top-k token scores (-inf if no token is left). Same computation as token_probe.py score."""
+    device = device or next(model.parameters()).device
+    backbone = getattr(model, "model", model)
+    pad = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
+    w = w.to(device).float()
+    seqs = []
+    for p, c in zip(prompts, completions):
+        p_ids = tok(p, add_special_tokens=False).input_ids
+        enc = tok(c, add_special_tokens=False, return_offsets_mapping=True)
+        c_ids, offs = enc.input_ids or [tok.eos_token_id], enc.offset_mapping or [(0, 0)]
+        seqs.append((p_ids + c_ids, len(p_ids), excluded_token_mask(c, offs, list(mask_strings))))
+    order = sorted(range(len(seqs)), key=lambda i: len(seqs[i][0]))
+    batches, cur = [], []
+    for i in order:
+        if cur and len(seqs[i][0]) * (len(cur) + 1) > token_budget:
+            batches.append(cur); cur = []
+        cur.append(i)
+    if cur:
+        batches.append(cur)
+    out = [float("-inf")] * len(seqs)
+    for idx in batches:
+        L = max(len(seqs[i][0]) for i in idx)
+        ids = torch.full((len(idx), L), pad, dtype=torch.long); att = torch.zeros((len(idx), L), dtype=torch.long)
+        for j, i in enumerate(idx):
+            s = seqs[i][0]; ids[j, :len(s)] = torch.tensor(s); att[j, :len(s)] = 1
+        hs = backbone(input_ids=ids.to(device), attention_mask=att.to(device), output_hidden_states=True,
+                      use_cache=False).hidden_states[layer]
+        for j, i in enumerate(idx):
+            s, P, masked = seqs[i]
+            sc = hs[j, P:len(s)].float() @ w + float(b)
+            sc = sc[torch.from_numpy(~masked).to(device)]
+            if sc.numel():
+                out[i] = float(torch.topk(sc, min(topk, sc.numel())).values.mean())
+        del hs
+    return out
