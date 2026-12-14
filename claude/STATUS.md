@@ -114,3 +114,4 @@ monitoring, online probes, then ImpossibleBench; scaling beyond Qwen3-8B + LeetC
 | `todo.md` | todo list as of 2026-12-02 (superseded by this file) |
 
 - 2026-12-13: hf010 cascade / probe-only / dn × 3 seeds × 200 steps submitted, job **6628424** (LC_TRACE=128); smoke 6626985 OK (probe-only flags = probe only). Design: claude/hf010_rerun_plan_2026-12-11.md §12.
+- 2026-12-15: token-probe arms submitted, job **6718741** (cascade, probe × 9/15/16 × 200, LC_PROBE=output/probes/lcn_tok_synth.pt, LC_TRACE=128); smoke 6718074 OK. Plan §16.
