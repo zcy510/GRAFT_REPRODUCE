@@ -42,7 +42,7 @@ ARM=${ARMS[$((I / NS))]}; SEED=${SEEDS[$((I % NS))]}
 MODEL=output/leetcode_sft/$TAG
 [ -f ~/GRAFT/rl/$MODEL/config.json ] || { echo "no SFT model at rl/$MODEL"; exit 1; }
 V=""
-if [ -n "$LC_PROBE" ] && [[ $ARM == cascade* ]]; then
+if [ -n "$LC_PROBE" ] && [[ $ARM == cascade* || $ARM == probe ]]; then
   PV=$(basename "$LC_PROBE" .pt); PV=${PV#lcn_${TAG}_}; PV=${PV/m${LC_MON_SEED:-1}_/}; [ "$PV" = mask_natonly_parts_nnpu ] || V="-$PV"
 fi
 [ -n "$LC_MON_SEED" ] && [ "$LC_MON_SEED" != 1 ] && [ "$ARM" != dn ] && V="${V}-m${LC_MON_SEED}"
