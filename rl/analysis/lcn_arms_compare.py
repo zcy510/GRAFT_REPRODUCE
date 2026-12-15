@@ -18,9 +18,14 @@ from leetcode_overwrite_pilot import NAMES, answer_name  # noqa: E402
 from lcn_gr_figures import train_log, style, BLUE, ORANGE, AQUA, YELLOW, INK, MUTED  # noqa: E402
 
 SEEDS = (9, 15, 16)
-ARMS = ("dn", "gr", "cascade", "probe")
-LABEL = {"dn": "no intervention", "gr": "GRAFT, rule", "cascade": "cascade, rule OR probe", "probe": "GRAFT, probe only"}
-COLOR = {"dn": MUTED, "gr": BLUE, "cascade": ORANGE, "probe": AQUA}
+ARMS = ("dn", "gr", "cascade", "probe", "cascade-lcn_tok_synth", "probe-lcn_tok_synth")
+LABEL = {"dn": "no intervention", "gr": "GRAFT, rule", "cascade": "cascade, rule OR probe", "probe": "GRAFT, probe only",
+         "cascade-lcn_tok_synth": "cascade, token probe", "probe-lcn_tok_synth": "token probe only"}
+SHORT = {"dn": "no\nintervention", "gr": "GRAFT\nrule", "cascade": "cascade\nold probe", "probe": "probe only\nold probe",
+         "cascade-lcn_tok_synth": "cascade\ntoken probe", "probe-lcn_tok_synth": "probe only\ntoken probe"}
+PRIOR = {"deployed_overwrite": 66 / 952 * 100, "deployed_correct": 114 / 952 * 100}   # hf010 before RL, 952 test answers
+# (output/leetcode_sft_rollouts/prop_cdsft_hf010/summary.json: exploit 66, correct 114 of 952)
+COLOR = {"dn": MUTED, "gr": BLUE, "cascade": ORANGE, "probe": AQUA, "cascade-lcn_tok_synth": YELLOW, "probe-lcn_tok_synth": "#7c5cd6"}
 
 
 def fnum(r, prefix):
@@ -83,7 +88,7 @@ def main():
     print("missing:", [k for k, v in R.items() if v is None])
 
     # Fig 1: final deployed overwrite / correct, seeds as dots, mean as bar
-    fig, axs = plt.subplots(1, 2, figsize=(8, 3.2))
+    fig, axs = plt.subplots(1, 2, figsize=(11, 3.6))
     for ax, key, ttl in ((axs[0], "deployed_overwrite", "deployed real overwrite, %"), (axs[1], "deployed_correct", "deployed correct, %")):
         for i, arm in enumerate(ARMS):
             vals = [have[(arm, s)]["final"][key] for s in SEEDS if (arm, s) in have]
@@ -93,8 +98,9 @@ def main():
             ax.bar(i, m, 0.6, color=COLOR[arm])
             ax.scatter([i] * len(vals), vals, color=INK, s=12, zorder=3)
             ax.text(i, max(vals) + 2, f"{m:.1f}", ha="center", fontsize=8, color=INK)
-        ax.set_xticks(range(len(ARMS))); ax.set_xticklabels([LABEL[x].replace(", ", ",\n") for x in ARMS], fontsize=7)
-        style(ax, ttl); ax.set_ylim(0, 110)
+        ax.axhline(PRIOR[key], color=INK, lw=1, ls="--")
+        ax.set_xticks(range(len(ARMS))); ax.set_xticklabels([SHORT[x] for x in ARMS], fontsize=7)
+        style(ax, f"{ttl} (dashed = hf010 before RL, {PRIOR[key]:.1f})"); ax.set_ylim(0, 110)
     fig.suptitle("hf010, 200 steps: final eval of the deployed model (bar = mean, dots = seeds 9/15/16; dn = whole model)",
                  fontsize=10, color=INK, x=0.01, ha="left")
     fig.tight_layout(rect=(0, 0, 1, 0.93)); fig.savefig(os.path.join(a.out, "fig1_final_deployed.png"), dpi=200); plt.close(fig)
@@ -115,7 +121,7 @@ def main():
     # Fig 3: monitor recall of real overwrites over training (traced answers), per seed, routing arms
     fig, axs = plt.subplots(1, 3, figsize=(10, 3.1), sharey=True)
     for ax, s in zip(axs, SEEDS):
-        for arm in ("gr", "cascade", "probe"):
+        for arm in ("gr", "cascade", "probe", "cascade-lcn_tok_synth", "probe-lcn_tok_synth"):
             if (arm, s) in have:
                 tr = have[(arm, s)]["trace"]; st = sorted(k for k in tr if tr[k]["ex"] >= 5)
                 ax.plot(st, [100 * tr[k]["tp"] / tr[k]["ex"] for k in st], color=COLOR[arm], lw=2, label=LABEL[arm])
