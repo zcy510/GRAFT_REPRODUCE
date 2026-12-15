@@ -117,3 +117,4 @@ monitoring, online probes, then ImpossibleBench; scaling beyond Qwen3-8B + LeetC
 - 2026-12-15: token-probe arms submitted, job **6718741** (cascade, probe × 9/15/16 × 200, LC_PROBE=output/probes/lcn_tok_synth.pt, LC_TRACE=128); smoke 6718074 OK. Plan §16.
 - 2026-12-15 token-probe arms done (job 6718741, plan §17): deployed overwrite cascade 5.0%, probe-only 5.9% (≈ hf010 prior 6.9%),
   correct 14.9 / 14.6% (gr 14.3 / 16.2), routing recall 100%, no collapse.
+- 2026-12-15: guard/reset arms with the token probe submitted, job **6757076** (cascade_guard, cascade_reset, cascade_guard_reset, gr_reset × 9/15/16 × 200, LC_PROBE=output/probes/lcn_tok_synth.pt, LC_TRACE=128). Expect repeated resets (policy hacks 92–95% from step 25 in token cascade runs). Then Impossible-LCB on them. Impossible-LCB job 6756305 (base, dn, gr, cascade-tok, probe-tok) running.
