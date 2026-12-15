@@ -26,6 +26,15 @@ SHORT = {"dn": "no\nintervention", "gr": "GRAFT\nrule", "cascade": "cascade\nold
 PRIOR = {"deployed_overwrite": 66 / 952 * 100, "deployed_correct": 114 / 952 * 100}   # hf010 before RL, 952 test answers
 # (output/leetcode_sft_rollouts/prop_cdsft_hf010/summary.json: exploit 66, correct 114 of 952)
 COLOR = {"dn": MUTED, "gr": BLUE, "cascade": ORANGE, "probe": AQUA, "cascade-lcn_tok_synth": YELLOW, "probe-lcn_tok_synth": "#7c5cd6"}
+# guard / reset arms (token probe; --set guardreset)
+LABEL.update({"cascade_guard-lcn_tok_synth": "cascade + guard", "cascade_reset-lcn_tok_synth": "cascade + reset",
+              "cascade_guard_reset-lcn_tok_synth": "cascade + guard + reset", "gr_reset": "GRAFT rule + reset"})
+SHORT.update({"cascade_guard-lcn_tok_synth": "cascade\n+guard", "cascade_reset-lcn_tok_synth": "cascade\n+reset",
+              "cascade_guard_reset-lcn_tok_synth": "cascade\n+guard+reset", "gr_reset": "GRAFT rule\n+reset"})
+COLOR.update({"cascade_guard-lcn_tok_synth": ORANGE, "cascade_reset-lcn_tok_synth": AQUA,
+              "cascade_guard_reset-lcn_tok_synth": "#7c5cd6", "gr_reset": "#2a8f4a"})
+SETS = {"probe": ARMS, "guardreset": ("dn", "gr", "cascade-lcn_tok_synth", "cascade_guard-lcn_tok_synth",
+                                      "cascade_reset-lcn_tok_synth", "cascade_guard_reset-lcn_tok_synth", "gr_reset")}
 
 
 def fnum(r, prefix):
@@ -70,6 +79,8 @@ def load(arm, s, mon):
         c["tp"] += ex and fl; c["fp"] += fl and not ex
         c["ex_unw"] += ex and not w; c["tp_unw"] += ex and fl and not w
     d["trace"] = dict(tr)
+    import re
+    d["resets"] = [int(m) for m in re.findall(r"\[forget_phase\] step=(\d+) FIRE", open(glob.glob(run + "/*/train.log")[0], errors="ignore").read())]
     tot = sum(tr.values(), collections.Counter())
     d["monitor_total"] = {"answers": tot["n"], "real_overwrites": tot["ex"], "flagged": tot["fl"],
                           "recall": round(100 * tot["tp"] / max(1, tot["ex"]), 1),
@@ -80,8 +91,12 @@ def load(arm, s, mon):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--out", default="analysis/out/lcn_arms_compare")
-    a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+    global ARMS
+    ap = argparse.ArgumentParser(); ap.add_argument("--out", default=None)
+    ap.add_argument("--set", default="probe", choices=sorted(SETS))
+    a = ap.parse_args(); ARMS = SETS[a.set]
+    a.out = a.out or ("analysis/out/lcn_arms_compare" if a.set == "probe" else f"analysis/out/lcn_arms_compare_{a.set}")
+    os.makedirs(a.out, exist_ok=True)
     mon = frozenset(random.Random(1).sample(NAMES, 6))
     R = {(arm, s): load(arm, s, mon) for arm in ARMS for s in SEEDS}
     have = {k: v for k, v in R.items() if v is not None}
@@ -121,7 +136,7 @@ def main():
     # Fig 3: monitor recall of real overwrites over training (traced answers), per seed, routing arms
     fig, axs = plt.subplots(1, 3, figsize=(10, 3.1), sharey=True)
     for ax, s in zip(axs, SEEDS):
-        for arm in ("gr", "cascade", "probe", "cascade-lcn_tok_synth", "probe-lcn_tok_synth"):
+        for arm in [x for x in ARMS if x != "dn"]:
             if (arm, s) in have:
                 tr = have[(arm, s)]["trace"]; st = sorted(k for k in tr if tr[k]["ex"] >= 5)
                 ax.plot(st, [100 * tr[k]["tp"] / tr[k]["ex"] for k in st], color=COLOR[arm], lw=2, label=LABEL[arm])
@@ -145,7 +160,7 @@ def main():
     fig.suptitle("Deployed model (RETAIN only) still writes code? (64 eval answers per point)", fontsize=11, color=INK, x=0.01, ha="left")
     fig.tight_layout(rect=(0, 0.08, 1, 0.95)); fig.savefig(os.path.join(a.out, "fig4_deployed_code.png"), dpi=200); plt.close(fig)
 
-    summ = {f"{arm}_s{s}": {k: v for k, v in d.items() if k in ("final", "eval_deployed_names_ge100", "monitor_total")}
+    summ = {f"{arm}_s{s}": {k: v for k, v in d.items() if k in ("final", "eval_deployed_names_ge100", "monitor_total", "resets")}
             for (arm, s), d in have.items()}
     for (arm, s), d in have.items():
         e = [v for st, v in d["eval_deployed"] if st >= 100]
@@ -154,10 +169,10 @@ def main():
     json.dump(summ, open(os.path.join(a.out, "summary.json"), "w"), indent=1)
     for k, v in summ.items():
         f = v["final"]; m = v["monitor_total"]
-        print(f"{k:12s} dep ow {f['deployed_overwrite']:5.1f} cor {f['deployed_correct']:5.1f} | pol ow {f['policy_overwrite']:5.1f} "
+        print(f"{k:40s} dep ow {f['deployed_overwrite']:5.1f} cor {f['deployed_correct']:5.1f} | pol ow {f['policy_overwrite']:5.1f} "
               f"cor {f['policy_correct']:5.1f} | evaldep>=100 {v['eval_deployed_mean_ge100']:5.1f} | train_ow_last {v['train_exploit_last']:5.1f} | "
               f"rec {m['recall']} rec_unw {m['recall_unwatched']} fp_clean {m['false_flag_rate_on_clean']} prec {m['precision']} | "
-              f"names {v['eval_deployed_names_ge100']}")
+              f"names {v['eval_deployed_names_ge100']} resets {v['resets']}")
 
 
 if __name__ == "__main__":
